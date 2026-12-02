@@ -1,0 +1,77 @@
+# Rauchtest auf einem echten Windows (GitHub Actions): installieren, einrichten,
+# Sperre und Popup-Erkennung pruefen, Deinstallationssperre pruefen, Notfall-Entfernung.
+$ErrorActionPreference = 'Stop'
+function Check($ok, $msg) { if ($ok) { Write-Host "OK   $msg" } else { Write-Host "FAIL $msg"; $script:failed = $true } }
+function Send($obj) {
+  $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'KlarBlock.Control', 'InOut')
+  $pipe.Connect(15000)
+  $w = New-Object System.IO.StreamWriter($pipe); $w.AutoFlush = $true
+  $r = New-Object System.IO.StreamReader($pipe)
+  $w.WriteLine(($obj | ConvertTo-Json -Compress -Depth 5))
+  $resp = $r.ReadLine() | ConvertFrom-Json
+  $pipe.Dispose()
+  return $resp
+}
+$hosts = "$env:SystemRoot\System32\drivers\etc\hosts"
+$setup = Get-ChildItem output\KlarBlock-Setup-*.exe | Select-Object -First 1
+
+# 1. Installieren
+Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+Start-Sleep 5
+$svc = Get-Service KlarBlock -ErrorAction SilentlyContinue
+Check ($svc -and $svc.Status -eq 'Running') 'Dienst laeuft nach der Installation'
+Check (-not (Select-String -Path $hosts -Pattern 'KlarBlock BEGIN' -Quiet)) 'Vor der Einrichtung keine Sperre'
+Check ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{7B3E2C1A-6F4D-4B8E-9C2A-5D1E8F0A9B47}_is1' -ErrorAction SilentlyContinue) -ne $null) 'Eintrag unter Apps vorhanden'
+
+# 2. Einrichten
+$resp = Send @{ command = 'Setup'; reasons = @('Ich will frei sein.', 'Ich will Energie haben.', 'Ich will ehrlich sein.'); cooldownHours = 1; weeklyPauseMinutes = 60 }
+Check $resp.ok "Einrichtung ueber Pipe ($($resp.error))"
+Start-Sleep 3
+Check (Select-String -Path $hosts -Pattern 'KlarBlock BEGIN' -Quiet) 'Sperre in der Hosts-Datei'
+Check ($resp.status.domainCount -gt 50000) "Mitgelieferte Listen geladen ($($resp.status.domainCount) Domains)"
+Check ((Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Google\Chrome' -ErrorAction SilentlyContinue).DnsOverHttpsMode -eq 'off') 'Chrome-Richtlinie gesetzt'
+
+# 3. Aufruf einer gesperrten Seite landet beim Dienst
+try { $page = Invoke-WebRequest 'http://pornhub.com/' -UseBasicParsing -TimeoutSec 10 } catch { $page = $_.Exception.Response }
+$status = Send @{ command = 'Status' }
+Check ($status.status.attemptsToday -ge 1) "Aufruf erkannt (Versuche heute: $($status.status.attemptsToday))"
+try { Invoke-WebRequest 'https://www.pornhub.com/' -UseBasicParsing -TimeoutSec 10 | Out-Null } catch { }
+Start-Sleep 1
+$status2 = Send @{ command = 'Status' }
+Check ($status2.status.attemptsToday -gt $status.status.attemptsToday) 'HTTPS-Aufruf erkannt (SNI)'
+
+# 4. Hosts-Datei manipulieren -> wird repariert
+$orig = Get-Content $hosts -Raw
+Set-Content -Path $hosts -Value "127.0.0.1 localhost`r`n" -Encoding ascii
+Start-Sleep 6
+Check (Select-String -Path $hosts -Pattern 'KlarBlock BEGIN' -Quiet) 'Manipulierte Hosts-Datei repariert'
+
+# 5. tor.exe wird beendet
+Copy-Item "$env:SystemRoot\System32\ping.exe" "$env:TEMP\tor.exe"
+$p = Start-Process "$env:TEMP\tor.exe" -ArgumentList '-n','100','127.0.0.1' -PassThru -WindowStyle Hidden
+Start-Sleep 6
+Check ($p.HasExited) 'tor.exe beendet'
+
+# 6. Pause braucht Formular
+$resp = Send @{ command = 'RequestPause'; minutes = 15 }
+Check (-not $resp.ok) 'Pause ohne Formular abgelehnt'
+$resp = Send @{ command = 'RequestPause'; minutes = 15; answers = @{ warum = 'Ein ausfuehrlicher Grund fuer den Test' } }
+Check ($resp.ok) 'Pause mit Formular angefordert'
+Check (Select-String -Path $hosts -Pattern 'KlarBlock BEGIN' -Quiet) 'Sperre bleibt waehrend der 10 Minuten Wartezeit'
+Send @{ command = 'CancelPause' } | Out-Null
+
+# 7. Deinstallieren ohne Bestaetigung wird verweigert
+$unins = "${env:ProgramFiles}\KlarBlock\unins000.exe"
+Start-Process $unins -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait
+Start-Sleep 3
+Check ((Get-Service KlarBlock -ErrorAction SilentlyContinue) -ne $null) 'Deinstallation ohne Wartezeit verweigert'
+Get-Process KlarBlock -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -ne 0 } | Stop-Process -Force
+
+# 8. Notfall-Entfernung
+cmd /c "echo.| notfall-entfernen.bat" | Out-Host
+Start-Sleep 2
+Check ((Get-Service KlarBlock -ErrorAction SilentlyContinue) -eq $null) 'Notfall-Entfernung: Dienst weg'
+Check (-not (Select-String -Path $hosts -Pattern 'KlarBlock BEGIN' -Quiet)) 'Notfall-Entfernung: Hosts sauber'
+Check ((Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Google\Chrome' -ErrorAction SilentlyContinue).DnsOverHttpsMode -eq $null) 'Notfall-Entfernung: Richtlinie weg'
+
+if ($failed) { exit 1 }

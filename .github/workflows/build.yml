@@ -54,6 +54,10 @@ jobs:
           & $iscc /Qp "/DAppVersion=$env:VERSION" installer\KlarBlock.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Rauchtest (installieren, sperren, entfernen)
+        shell: pwsh
+        run: ./tests/smoke/smoke.ps1
+
       - uses: actions/upload-artifact@v4
         with:
           name: KlarBlock-Setup
