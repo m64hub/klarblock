@@ -16,7 +16,9 @@ $hosts = "$env:SystemRoot\System32\drivers\etc\hosts"
 $setup = Get-ChildItem output\KlarBlock-Setup-*.exe | Select-Object -First 1
 
 # 1. Installieren
-Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+# Nicht -Wait: das wartet auch auf die gestartete Tray-App
+$p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru
+$p.WaitForExit()
 Start-Sleep 5
 $svc = Get-Service KlarBlock -ErrorAction SilentlyContinue
 Check ($svc -and $svc.Status -eq 'Running') 'Dienst laeuft nach der Installation'
@@ -62,7 +64,8 @@ Send @{ command = 'CancelPause' } | Out-Null
 
 # 7. Deinstallieren ohne Bestaetigung wird verweigert
 $unins = "${env:ProgramFiles}\KlarBlock\unins000.exe"
-Start-Process $unins -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait
+$p = Start-Process $unins -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -PassThru
+$p.WaitForExit()
 Start-Sleep 3
 Check ((Get-Service KlarBlock -ErrorAction SilentlyContinue) -ne $null) 'Deinstallation ohne Wartezeit verweigert'
 Get-Process KlarBlock -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -ne 0 } | Stop-Process -Force
