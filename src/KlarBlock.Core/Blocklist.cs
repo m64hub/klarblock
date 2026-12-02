@@ -1,0 +1,108 @@
+using System.Text.RegularExpressions;
+
+namespace KlarBlock.Core;
+
+/// <summary>Liest, kombiniert und prüft Blocklisten.</summary>
+public static partial class Blocklist
+{
+    /// <summary>Gepflegte, frei lizenzierte Listen (beide MIT-Lizenz, siehe THIRD-PARTY-NOTICES.md).</summary>
+    public static readonly (string Name, string Url, string FileName)[] Sources =
+    {
+        ("StevenBlack/hosts (porn)", "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn-only/hosts", "stevenblack-porn.txt"),
+        ("4skinSkywalker/Anti-Porn-HOSTS-File", "https://raw.githubusercontent.com/4skinSkywalker/Anti-Porn-HOSTS-File/master/HOSTS.txt", "anti-porn-hosts.txt"),
+    };
+
+    /// <summary>Tor, Zensur-Umgehung, Web-Proxys und DNS-over-HTTPS-Server.</summary>
+    public static readonly string[] BypassDomains =
+    {
+        "torproject.org", "www.torproject.org", "dist.torproject.org", "archive.torproject.org",
+        "bridges.torproject.org", "tb-manual.torproject.org", "support.torproject.org",
+        "community.torproject.org", "gettor.torproject.org", "blog.torproject.org", "forum.torproject.org",
+        "aus1.torproject.org", "aus2.torproject.org", "torbrowser.de", "tor.eff.org",
+        "psiphon.ca", "psiphon3.com", "ultrasurf.us", "getlantern.org",
+        "hide.me", "hidester.com", "croxyproxy.com", "croxyproxy.rocks", "kproxy.com", "proxysite.com",
+        "4everproxy.com", "hidemyass.com", "proxyium.com", "blockaway.net", "plainproxies.com", "proxyscrape.com",
+        "dns.google", "dns.google.com", "cloudflare-dns.com", "chrome.cloudflare-dns.com",
+        "mozilla.cloudflare-dns.com", "one.one.one.one", "dns.quad9.net", "doh.opendns.com",
+        "doh.cleanbrowsing.org", "dns.adguard.com", "dns.adguard-dns.com",
+    };
+
+    /// <summary>Programme, die sofort beendet werden (ohne .exe, Kleinschreibung).</summary>
+    public static readonly HashSet<string> BlockedProcesses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "tor", "obfs4proxy", "lyrebird", "snowflake-client", "conjure-client",
+        "psiphon3", "psiphon", "lantern", "ultrasurf",
+    };
+
+    private static readonly HashSet<string> Skip = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "localhost", "localhost.localdomain", "local", "broadcasthost", "0.0.0.0", "ip6-localhost", "ip6-loopback",
+    };
+
+    [GeneratedRegex(@"^(?=.{1,253}$)([a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z0-9-]{2,63}$")]
+    private static partial Regex DomainRegex();
+
+    [GeneratedRegex(@"^[\d.:a-f]+$")]
+    private static partial Regex IpRegex();
+
+    /// <summary>Liest Listen im Hosts-Format ("0.0.0.0 domain") oder als reine Domainliste.</summary>
+    public static HashSet<string> Parse(string text)
+    {
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var raw in text.Split('\n'))
+        {
+            var line = raw.Split('#', 2)[0].Trim().ToLowerInvariant();
+            if (line.Length == 0) continue;
+            var parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            var candidates = parts.Length > 1 && IpRegex().IsMatch(parts[0]) ? parts.Skip(1) : parts.Take(1);
+            foreach (var c in candidates)
+            {
+                var d = NormalizeDomain(c);
+                if (d is not null) result.Add(d);
+            }
+        }
+        return result;
+    }
+
+    /// <summary>Gibt die Domain in Kleinschreibung zurück oder null, wenn sie ungültig ist.</summary>
+    public static string? NormalizeDomain(string input)
+    {
+        var d = input.Trim().Trim('.').ToLowerInvariant();
+        if (d.StartsWith("http://")) d = d[7..];
+        if (d.StartsWith("https://")) d = d[8..];
+        d = d.Split('/', 2)[0].Split(':', 2)[0];
+        if (Skip.Contains(d) || !DomainRegex().IsMatch(d)) return null;
+        return d;
+    }
+
+    /// <summary>Kombiniert heruntergeladene Listen, Umgehungs-Domains und www-Varianten, ohne Freigaben.</summary>
+    public static HashSet<string> Build(IEnumerable<IEnumerable<string>> lists, IEnumerable<string> allowlist)
+    {
+        var all = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var list in lists) all.UnionWith(list);
+        all.UnionWith(BypassDomains);
+        foreach (var d in all.ToList())
+        {
+            if (!d.StartsWith("www.") && d.Count(ch => ch == '.') == 1) all.Add("www." + d);
+        }
+        foreach (var a in allowlist)
+        {
+            all.Remove(a);
+            all.Remove("www." + a);
+        }
+        return all;
+    }
+
+    /// <summary>True, wenn der Host oder eine übergeordnete Domain gesperrt ist.</summary>
+    public static bool IsBlocked(string host, ISet<string> domains)
+    {
+        host = host.Trim().TrimEnd('.').ToLowerInvariant();
+        if (domains.Contains(host)) return true;
+        var parts = host.Split('.');
+        for (var i = 1; i < parts.Length - 1; i++)
+        {
+            if (domains.Contains(string.Join('.', parts[i..]))) return true;
+        }
+        return false;
+    }
+}

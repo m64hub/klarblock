@@ -1,8 +1,8 @@
 @echo off
 REM ============================================================
 REM  KlarBlock - Notfall-Entfernung
-REM  Entfernt KlarBlock vollstaendig, OHNE 24-Stunden-Wartezeit.
-REM  Gedacht zum Testen und fuer echte Notfaelle (z. B. defekte Installation).
+REM  Entfernt KlarBlock (Version 1 und 2) vollstaendig, OHNE Wartezeit.
+REM  Nur fuer Entwickler und defekte Installationen. Wird NICHT mit dem Installer ausgeliefert.
 REM  Rechtsklick > "Als Administrator ausfuehren".
 REM ============================================================
 net session >nul 2>&1
@@ -12,7 +12,10 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo [1/6] Geplante Aufgaben entfernen ...
+echo [1/6] Dienst und geplante Aufgaben entfernen ...
+sc stop KlarBlock >nul 2>&1
+sc delete KlarBlock >nul 2>&1
+reg delete "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" /v KlarBlock /f >nul 2>&1
 schtasks /delete /f /tn "KlarBlock" >nul 2>&1
 schtasks /delete /f /tn "KlarBlock-Waechter" >nul 2>&1
 

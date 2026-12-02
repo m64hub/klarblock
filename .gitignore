@@ -1,4 +1,7 @@
-__pycache__/
-build/
-dist/
-*.spec
+bin/
+obj/
+publish/
+output/
+lists/
+*.user
+.vs/
