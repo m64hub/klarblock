@@ -70,7 +70,7 @@ Check ($resp.ok) 'Pause mit Formular angefordert'
 Check (Select-String -Path $hosts -Pattern 'KlarBlock BEGIN' -Quiet) 'Sperre bleibt waehrend der 10 Minuten Wartezeit'
 Send @{ command = 'CancelPause' } | Out-Null
 
-# 7. Deinstallieren ohne Bestaetigung wird verweigert
+# 7. Deinstallieren ohne Anfrage wird verweigert
 $unins = "${env:ProgramFiles}\KlarBlock\unins000.exe"
 $p = Start-Process $unins -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -PassThru
 $p.WaitForExit()
@@ -78,11 +78,34 @@ Start-Sleep 3
 Check ((Get-Service KlarBlock -ErrorAction SilentlyContinue) -ne $null) 'Deinstallation ohne Wartezeit verweigert'
 Get-Process KlarBlock -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -ne 0 } | Stop-Process -Force
 
-# 8. Notfall-Entfernung
-cmd /c "echo.| notfall-entfernen.bat" | Out-Host
+# 8. Regulaere Deinstallation: anfordern, Wartezeit (im Test vorgespult), bestaetigen, Windows-Deinstaller
+$answers = @{ warum = 'Ein ausfuehrlicher Grund fuer den Test' }
+$resp = Send @{ command = 'RequestUninstall'; answers = $answers }
+Check ($resp.ok) 'Deinstallation angefordert'
+$resp = Send @{ command = 'ConfirmUninstall'; answers = $answers }
+Check (-not $resp.ok) 'Bestaetigen vor Ablauf der Wartezeit abgelehnt'
+# Wartezeit vorspulen: Anfragezeitpunkt in state.json zurueckdatieren, Dienst neu starten
+Stop-Service KlarBlock
+$stateFile = "$env:ProgramData\KlarBlock\state.json"
+$state = Get-Content $stateFile -Raw | ConvertFrom-Json
+$state.uninstallRequestedAt = (Get-Date).AddHours(-2).ToString('o')
+$state | ConvertTo-Json -Depth 10 | Set-Content $stateFile -Encoding utf8
+Start-Service KlarBlock
+Start-Sleep 4
+$resp = Send @{ command = 'ConfirmUninstall'; answers = $answers }
+Check ($resp.ok) "Bestaetigen nach der Wartezeit ($($resp.error))"
 Start-Sleep 2
-Check ((Get-Service KlarBlock -ErrorAction SilentlyContinue) -eq $null) 'Notfall-Entfernung: Dienst weg'
-Check (-not (Select-String -Path $hosts -Pattern 'KlarBlock BEGIN' -Quiet)) 'Notfall-Entfernung: Hosts sauber'
-Check ((Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Google\Chrome' -ErrorAction SilentlyContinue).DnsOverHttpsMode -eq $null) 'Notfall-Entfernung: Richtlinie weg'
+Check (-not (Select-String -Path $hosts -Pattern 'KlarBlock BEGIN' -Quiet)) 'Sperre nach Bestaetigung sofort entfernt'
+$p = Start-Process $unins -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -PassThru
+$p.WaitForExit()
+Start-Sleep 5
+Check ((Get-Service KlarBlock -ErrorAction SilentlyContinue) -eq $null) 'Deinstallation: Dienst weg'
+Check (-not (Select-String -Path $hosts -Pattern 'KlarBlock BEGIN' -Quiet)) 'Deinstallation: Hosts sauber'
+Check ((Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Google\Chrome' -ErrorAction SilentlyContinue).DnsOverHttpsMode -eq $null) 'Deinstallation: Richtlinie weg'
+Check (-not (Test-Path "${env:ProgramFiles}\KlarBlock")) 'Deinstallation: Programmordner weg'
+Check (-not (Test-Path "$env:ProgramData\KlarBlock")) 'Deinstallation: Einstellungsordner weg'
+Check ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).KlarBlock -eq $null) 'Deinstallation: Autostart weg'
+Check ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{7B3E2C1A-6F4D-4B8E-9C2A-5D1E8F0A9B47}_is1' -ErrorAction SilentlyContinue) -eq $null) 'Deinstallation: Eintrag unter Apps weg'
+Check ((Get-Process KlarBlock -ErrorAction SilentlyContinue) -eq $null) 'Deinstallation: kein KlarBlock-Prozess mehr'
 
 if ($failed) { exit 1 }
