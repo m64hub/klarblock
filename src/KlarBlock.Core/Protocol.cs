@@ -44,7 +44,7 @@ public sealed class Request
     public Command Command { get; set; }
     public List<string>? Reasons { get; set; }
     public string? Letter { get; set; }
-    public int? CooldownHours { get; set; }
+    public int? CooldownMinutes { get; set; }
     public int? WeeklyPauseMinutes { get; set; }
     public int? Minutes { get; set; }
     public ChangeKind? Kind { get; set; }
@@ -72,7 +72,7 @@ public sealed class StatusInfo
     public int DaysActive { get; set; }
     public int AttemptsToday { get; set; }
     public int AttemptsThisWeek { get; set; }
-    public int CooldownHours { get; set; }
+    public int CooldownMinutes { get; set; }
     public int WeeklyPauseMinutes { get; set; }
     public int RemainingPauseMinutes { get; set; }
     public bool Paused { get; set; }

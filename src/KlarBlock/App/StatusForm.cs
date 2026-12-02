@@ -79,7 +79,7 @@ internal sealed class StatusForm : Form
 
         // --- Freigaben und Einstellungen
         _col.Controls.Add(Ui.Label("Freigaben und Einstellungen", 13, FontStyle.Bold));
-        _col.Controls.Add(Ui.Label($"Wartezeit: {s.CooldownHours} Stunden · Pausen-Kontingent: {s.WeeklyPauseMinutes} Minuten pro Woche"));
+        _col.Controls.Add(Ui.Label($"Wartezeit: {Rules.FormatDuration(s.CooldownMinutes)} · Pausen-Kontingent: {s.WeeklyPauseMinutes} Minuten pro Woche"));
         foreach (var d in s.Allowlist)
         {
             var row = Ui.Row();
@@ -93,7 +93,7 @@ internal sealed class StatusForm : Form
             {
                 ChangeKind.AllowDomain => $"Freigabe von {c.Value}",
                 ChangeKind.WeeklyPauseMinutes => $"Pausen-Kontingent auf {c.Value} Minuten",
-                _ => $"Wartezeit auf {c.Value} Stunden",
+                _ => $"Wartezeit auf {Rules.FormatDuration(int.Parse(c.Value))}",
             };
             var row = Ui.Row();
             row.Controls.Add(Ui.Label($"{text}: wirksam {Ui.Time(c.EffectiveAt)}", color: Ui.Muted));
@@ -112,7 +112,7 @@ internal sealed class StatusForm : Form
         _col.Controls.Add(Ui.Label("Deinstallieren", 13, FontStyle.Bold));
         if (s.UninstallReadyAt is null)
         {
-            _col.Controls.Add(Ui.Label($"Deinstallieren geht nach einer Anfrage und {s.CooldownHours} Stunden Wartezeit.", color: Ui.Muted));
+            _col.Controls.Add(Ui.Label($"Deinstallieren geht nach einer Anfrage und {Rules.FormatDuration(s.CooldownMinutes)} Wartezeit.", color: Ui.Muted));
             AddRow(Ui.Button("Deinstallation anfordern …", (_, _) => RequestUninstall()));
         }
         else if (s.UninstallReadyAt > now)
@@ -173,7 +173,7 @@ internal sealed class StatusForm : Form
     private void RequestAllow()
     {
         if (!Ask("Seite freigeben",
-                $"Für Seiten, die fälschlich gesperrt sind. Die Freigabe wird erst nach {_status?.CooldownHours} Stunden wirksam.",
+                $"Für Seiten, die fälschlich gesperrt sind. Die Freigabe wird erst nach {Rules.FormatDuration(_status?.CooldownMinutes ?? 0)} wirksam.",
                 new[] { ("warum", "Warum ist diese Seite fälschlich gesperrt?") },
                 out var a, domainLabel: "Adresse der Seite (z. B. beispiel.de)")) return;
         Do(new Request { Command = Command.RequestAllowDomain, Domain = a["_domain"], Answers = a });
@@ -186,10 +186,10 @@ internal sealed class StatusForm : Form
         if (f.ShowDialog(this) != DialogResult.OK) return;
         foreach (var (kind, value) in f.Changes)
         {
-            var stricter = kind == ChangeKind.WeeklyPauseMinutes ? value <= _status.WeeklyPauseMinutes : value >= _status.CooldownHours;
+            var stricter = kind == ChangeKind.WeeklyPauseMinutes ? value <= _status.WeeklyPauseMinutes : value >= _status.CooldownMinutes;
             var answers = new Dictionary<string, string>();
             if (!stricter && !Ask("Einstellung lockern",
-                    $"Lockerungen werden erst nach {_status.CooldownHours} Stunden wirksam.",
+                    $"Lockerungen werden erst nach {Rules.FormatDuration(_status.CooldownMinutes)} wirksam.",
                     new[] { ("warum", "Warum brauchst du das?"), ("anders", "Was könntest du stattdessen ändern?") },
                     out answers)) continue;
             Do(new Request { Command = Command.ChangeSetting, Kind = kind, Value = value, Answers = answers });
@@ -199,7 +199,7 @@ internal sealed class StatusForm : Form
     private void RequestUninstall()
     {
         if (!Ask("Deinstallation anfordern",
-                $"Nach dem Abschicken beginnt die Wartezeit von {_status?.CooldownHours} Stunden. So lange bleibt alles gesperrt.",
+                $"Nach dem Abschicken beginnt die Wartezeit von {Rules.FormatDuration(_status?.CooldownMinutes ?? 0)}. So lange bleibt alles gesperrt.",
                 new[]
                 {
                     ("warum", "Warum willst du KlarBlock entfernen?"),
@@ -239,7 +239,7 @@ internal sealed class StatusForm : Form
 internal sealed class SettingsDialog : Form
 {
     private readonly NumericUpDown _quota;
-    private readonly NumericUpDown _cooldown;
+    private readonly ComboBox _cooldown;
     private readonly StatusInfo _s;
     public List<(ChangeKind, int)> Changes { get; } = new();
 
@@ -256,8 +256,8 @@ internal sealed class SettingsDialog : Form
         col.Controls.Add(Ui.Label("Pausen-Kontingent pro Woche (Minuten)", style: FontStyle.Bold));
         _quota = new NumericUpDown { Minimum = 0, Maximum = Rules.MaxWeeklyPauseMinutes, Increment = 15, Value = s.WeeklyPauseMinutes, Width = 90 };
         col.Controls.Add(_quota);
-        col.Controls.Add(Ui.Label("Wartezeit (Stunden)", style: FontStyle.Bold));
-        _cooldown = new NumericUpDown { Minimum = Rules.MinCooldownHours, Maximum = Rules.MaxCooldownHours, Value = s.CooldownHours, Width = 90 };
+        col.Controls.Add(Ui.Label("Wartezeit", style: FontStyle.Bold));
+        _cooldown = Ui.CooldownPicker(s.CooldownMinutes);
         col.Controls.Add(_cooldown);
         var row = Ui.Row();
         row.Controls.Add(Ui.Button("Speichern", (_, _) => Save(), primary: true));
@@ -269,7 +269,7 @@ internal sealed class SettingsDialog : Form
     private void Save()
     {
         if ((int)_quota.Value != _s.WeeklyPauseMinutes) Changes.Add((ChangeKind.WeeklyPauseMinutes, (int)_quota.Value));
-        if ((int)_cooldown.Value != _s.CooldownHours) Changes.Add((ChangeKind.CooldownHours, (int)_cooldown.Value));
+        if (Ui.Minutes(_cooldown) != _s.CooldownMinutes) Changes.Add((ChangeKind.CooldownMinutes, Ui.Minutes(_cooldown)));
         DialogResult = DialogResult.OK;
         Close();
     }

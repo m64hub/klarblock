@@ -26,7 +26,7 @@ Check (-not (Select-String -Path $hosts -Pattern 'KlarBlock BEGIN' -Quiet)) 'Vor
 Check ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{7B3E2C1A-6F4D-4B8E-9C2A-5D1E8F0A9B47}_is1' -ErrorAction SilentlyContinue) -ne $null) 'Eintrag unter Apps vorhanden'
 
 # 2. Einrichten
-$resp = Send @{ command = 'Setup'; reasons = @('Ich will frei sein.', 'Ich will Energie haben.', 'Ich will ehrlich sein.'); cooldownHours = 1; weeklyPauseMinutes = 60 }
+$resp = Send @{ command = 'Setup'; reasons = @('Ich will frei sein.', 'Ich will Energie haben.', 'Ich will ehrlich sein.'); cooldownMinutes = 10; weeklyPauseMinutes = 60 }
 Check $resp.ok "Einrichtung ueber Pipe ($($resp.error))"
 Start-Sleep 3
 Check (Select-String -Path $hosts -Pattern 'KlarBlock BEGIN' -Quiet) 'Sperre in der Hosts-Datei'

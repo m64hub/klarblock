@@ -8,9 +8,12 @@ namespace KlarBlock.Core;
 /// </summary>
 public static class Rules
 {
-    public const int DefaultCooldownHours = 24;
-    public const int MinCooldownHours = 1;
-    public const int MaxCooldownHours = 168;
+    public const int DefaultCooldownMinutes = 24 * 60;
+    public const int MinCooldownMinutes = 10;
+    public const int MaxCooldownMinutes = 7 * 24 * 60;
+
+    /// <summary>Auswahl für die Wartezeit in der App (Minuten).</summary>
+    public static readonly int[] CooldownChoices = { 10, 30, 60, 3 * 60, 6 * 60, 12 * 60, 24 * 60, 48 * 60, 72 * 60, 7 * 24 * 60 };
     public const int DefaultWeeklyPauseMinutes = 120;
     public const int MaxWeeklyPauseMinutes = 300;
     public const int PauseDelayMinutes = 10;
@@ -104,18 +107,18 @@ public static class Rules
                 s.PendingChanges.RemoveAll(c => c.Kind == kind);
                 if (value <= s.WeeklyPauseMinutes) { s.WeeklyPauseMinutes = value; return true; }
                 break;
-            case ChangeKind.CooldownHours:
-                if (value < MinCooldownHours || value > MaxCooldownHours)
-                    throw new RuleException($"Die Wartezeit muss zwischen {MinCooldownHours} und {MaxCooldownHours} Stunden liegen.");
+            case ChangeKind.CooldownMinutes:
+                if (value < MinCooldownMinutes || value > MaxCooldownMinutes)
+                    throw new RuleException($"Die Wartezeit muss zwischen {FormatDuration(MinCooldownMinutes)} und {FormatDuration(MaxCooldownMinutes)} liegen.");
                 s.PendingChanges.RemoveAll(c => c.Kind == kind);
-                if (value >= s.CooldownHours) { s.CooldownHours = value; return true; }
+                if (value >= s.CooldownMinutes) { s.CooldownMinutes = value; return true; }
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(kind));
         }
         s.PendingChanges.Add(new PendingChange
         {
-            Kind = kind, Value = value.ToString(), RequestedAt = now, EffectiveAt = now.AddHours(s.CooldownHours),
+            Kind = kind, Value = value.ToString(), RequestedAt = now, EffectiveAt = now.AddMinutes(s.CooldownMinutes),
         });
         return false;
     }
@@ -132,7 +135,7 @@ public static class Rules
             throw new RuleException("Diese Freigabe ist schon angefordert.");
         var change = new PendingChange
         {
-            Kind = ChangeKind.AllowDomain, Value = domain, RequestedAt = now, EffectiveAt = now.AddHours(s.CooldownHours),
+            Kind = ChangeKind.AllowDomain, Value = domain, RequestedAt = now, EffectiveAt = now.AddMinutes(s.CooldownMinutes),
         };
         s.PendingChanges.Add(change);
         return change;
@@ -155,7 +158,7 @@ public static class Rules
             switch (c.Kind)
             {
                 case ChangeKind.WeeklyPauseMinutes: s.WeeklyPauseMinutes = int.Parse(c.Value); break;
-                case ChangeKind.CooldownHours: s.CooldownHours = int.Parse(c.Value); break;
+                case ChangeKind.CooldownMinutes: s.CooldownMinutes = int.Parse(c.Value); break;
                 case ChangeKind.AllowDomain:
                     if (!s.Allowlist.Contains(c.Value)) s.Allowlist.Add(c.Value);
                     listChanged = true;
@@ -169,7 +172,7 @@ public static class Rules
 
     // ------------------------------------------------------------------ Deinstallation
 
-    public static DateTimeOffset? UninstallReadyAt(State s) => s.UninstallRequestedAt?.AddHours(s.CooldownHours);
+    public static DateTimeOffset? UninstallReadyAt(State s) => s.UninstallRequestedAt?.AddMinutes(s.CooldownMinutes);
 
     public static bool CanConfirmUninstall(State s, DateTimeOffset now) =>
         UninstallReadyAt(s) is { } ready && now >= ready;
@@ -183,22 +186,59 @@ public static class Rules
 
     // ------------------------------------------------------------------ Einrichtung und Texte
 
-    public static string? CheckSetup(IReadOnlyList<string> reasons, int cooldownHours, int weeklyPauseMinutes)
+    public static string? CheckSetup(IReadOnlyList<string> reasons, int cooldownMinutes, int weeklyPauseMinutes)
     {
         if (reasons.Count < MinReasons) return $"Bitte schreib mindestens {MinReasons} Gründe, jeden in eine eigene Zeile.";
         if (reasons.Any(r => r.Trim().Length < MinReasonLength)) return "Schreib jeden Grund als ganzen Satz (mindestens 8 Zeichen).";
-        if (cooldownHours < MinCooldownHours || cooldownHours > MaxCooldownHours) return "Ungültige Wartezeit.";
+        if (cooldownMinutes < MinCooldownMinutes || cooldownMinutes > MaxCooldownMinutes) return "Ungültige Wartezeit.";
         if (weeklyPauseMinutes < 0 || weeklyPauseMinutes > MaxWeeklyPauseMinutes) return "Ungültiges Pausen-Kontingent.";
         return null;
     }
 
-    public static string NormalizeText(string text) => Regex.Replace(text, @"\s+", " ").Trim().ToLowerInvariant();
+    public static string FormatDuration(int minutes) => minutes switch
+    {
+        < 60 => $"{minutes} Minuten",
+        60 => "1 Stunde",
+        _ when minutes % (24 * 60) == 0 && minutes >= 48 * 60 => $"{minutes / (24 * 60)} Tage",
+        _ when minutes % 60 == 0 => $"{minutes / 60} Stunden",
+        _ => $"{minutes / 60} Std. {minutes % 60} Min.",
+    };
 
-    /// <summary>Abgetippter Grund muss bis auf Groß-/Kleinschreibung und Leerzeichen exakt stimmen.</summary>
+    /// <summary>Für den Vergleich: Kleinschreibung, Umlaute ausgeschrieben, ohne Satzzeichen, einfache Leerzeichen.</summary>
+    public static string NormalizeText(string text)
+    {
+        var t = text.ToLowerInvariant().Replace("ä", "ae").Replace("ö", "oe").Replace("ü", "ue").Replace("ß", "ss");
+        t = Regex.Replace(t, @"[^\p{L}\p{N}\s]", "");
+        return Regex.Replace(t, @"\s+", " ").Trim();
+    }
+
+    /// <summary>
+    /// Abgetippter Grund: Groß-/Kleinschreibung, Satzzeichen und Umlaute egal,
+    /// dazu ein paar Tippfehler erlaubt (etwa 1 pro 10 Zeichen, mindestens 2).
+    /// Der Grund wird beim Abtippen immer angezeigt, man muss ihn also nicht auswendig wissen.
+    /// </summary>
     public static bool TypedMatches(string expected, string typed)
     {
         var e = NormalizeText(expected);
-        return e.Length > 0 && e == NormalizeText(typed);
+        var t = NormalizeText(typed);
+        if (e.Length == 0 || t.Length == 0) return false;
+        var allowed = Math.Max(2, e.Length / 10);
+        return Math.Abs(e.Length - t.Length) <= allowed && Levenshtein(e, t) <= allowed;
+    }
+
+    private static int Levenshtein(string a, string b)
+    {
+        var prev = new int[b.Length + 1];
+        var cur = new int[b.Length + 1];
+        for (var j = 0; j <= b.Length; j++) prev[j] = j;
+        for (var i = 1; i <= a.Length; i++)
+        {
+            cur[0] = i;
+            for (var j = 1; j <= b.Length; j++)
+                cur[j] = Math.Min(Math.Min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
+            (prev, cur) = (cur, prev);
+        }
+        return prev[b.Length];
     }
 
     /// <summary>Freitext-Antworten brauchen mindestens 15 Zeichen. Schlüssel mit "_" (z. B. Skalen) sind ausgenommen.</summary>

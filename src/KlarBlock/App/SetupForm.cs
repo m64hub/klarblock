@@ -7,7 +7,7 @@ internal sealed class SetupForm : Form
 {
     private readonly TextBox _reasons;
     private readonly TextBox _letter;
-    private readonly NumericUpDown _cooldown;
+    private readonly ComboBox _cooldown;
     private readonly NumericUpDown _quota;
 
     public SetupForm()
@@ -34,8 +34,8 @@ internal sealed class SetupForm : Form
         _letter.AcceptsReturn = true;
         col.Controls.Add(_letter);
 
-        col.Controls.Add(Ui.Label("Wartezeit für Deinstallation, Freigaben und Lockerungen (Stunden)", style: FontStyle.Bold));
-        _cooldown = new NumericUpDown { Minimum = Rules.MinCooldownHours, Maximum = Rules.MaxCooldownHours, Value = Rules.DefaultCooldownHours, Width = 90 };
+        col.Controls.Add(Ui.Label("Wartezeit für Deinstallation, Freigaben und Lockerungen", style: FontStyle.Bold));
+        _cooldown = Ui.CooldownPicker(Rules.DefaultCooldownMinutes);
         col.Controls.Add(_cooldown);
 
         col.Controls.Add(Ui.Label("Pausen-Kontingent pro Woche (Minuten, 0 = keine Pausen)", style: FontStyle.Bold));
@@ -52,13 +52,13 @@ internal sealed class SetupForm : Form
     private void Activate_()
     {
         var reasons = _reasons.Lines.Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
-        var error = Rules.CheckSetup(reasons, (int)_cooldown.Value, (int)_quota.Value);
+        var error = Rules.CheckSetup(reasons, Ui.Minutes(_cooldown), (int)_quota.Value);
         if (error is not null) { Ui.Error(this, error); return; }
 
         var r = ServiceClient.Send(new Request
         {
             Command = Command.Setup, Reasons = reasons, Letter = _letter.Text.Trim(),
-            CooldownHours = (int)_cooldown.Value, WeeklyPauseMinutes = (int)_quota.Value,
+            CooldownMinutes = Ui.Minutes(_cooldown), WeeklyPauseMinutes = (int)_quota.Value,
         });
         if (!r.Ok) { Ui.Error(this, r.Error ?? "Fehler"); return; }
         Ui.Info(this, "KlarBlock ist aktiv. Du schaffst das.\n\nDas Schild-Symbol unten rechts in der Taskleiste öffnet den Status.");

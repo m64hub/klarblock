@@ -124,7 +124,7 @@ public class RulesTests
     public void StricterSettingsApplyNowLooserAfterCooldown()
     {
         var s = Ready();
-        s.CooldownHours = 24;
+        s.CooldownMinutes = 24 * 60;
         Assert.True(Rules.RequestSettingChange(s, ChangeKind.WeeklyPauseMinutes, 30, Wednesday));
         Assert.Equal(30, s.WeeklyPauseMinutes);
         Assert.False(Rules.RequestSettingChange(s, ChangeKind.WeeklyPauseMinutes, 120, Wednesday));
@@ -134,8 +134,9 @@ public class RulesTests
         Rules.ApplyDueChanges(s, Wednesday.AddHours(24), out var a2);
         Assert.True(a2);
         Assert.Equal(120, s.WeeklyPauseMinutes);
-        Assert.False(Rules.RequestSettingChange(s, ChangeKind.CooldownHours, 1, Wednesday));
-        Assert.True(Rules.RequestSettingChange(s, ChangeKind.CooldownHours, 48, Wednesday));
+        Assert.False(Rules.RequestSettingChange(s, ChangeKind.CooldownMinutes, 10, Wednesday));
+        Assert.Throws<RuleException>(() => Rules.RequestSettingChange(s, ChangeKind.CooldownMinutes, 5, Wednesday));
+        Assert.True(Rules.RequestSettingChange(s, ChangeKind.CooldownMinutes, 48 * 60, Wednesday));
         Assert.Empty(s.PendingChanges);
     }
 
@@ -148,6 +149,18 @@ public class RulesTests
         Assert.Throws<RuleException>(() => Rules.RequestAllowDomain(s, "torproject.org", Wednesday));
         Assert.True(Rules.ApplyDueChanges(s, Wednesday.AddHours(25), out _));
         Assert.Contains("harmlos-blog.de", s.Allowlist);
+    }
+
+    [Fact]
+    public void UninstallWithMinimumCooldownOfTenMinutes()
+    {
+        var s = Ready();
+        s.CooldownMinutes = Rules.MinCooldownMinutes;
+        Rules.RequestUninstall(s, Wednesday);
+        Assert.False(Rules.CanConfirmUninstall(s, Wednesday.AddMinutes(9)));
+        Assert.True(Rules.CanConfirmUninstall(s, Wednesday.AddMinutes(10)));
+        Assert.Null(Rules.CheckSetup(new[] { "Grund eins hier", "Grund zwei hier", "Grund drei hier" }, 10, 60));
+        Assert.NotNull(Rules.CheckSetup(new[] { "Grund eins hier", "Grund zwei hier", "Grund drei hier" }, 5, 60));
     }
 
     [Fact]
@@ -164,9 +177,16 @@ public class RulesTests
     [Fact]
     public void TypingAndAnswers()
     {
-        Assert.True(Rules.TypedMatches("Ich will  frei sein.", "ich will frei sein."));
-        Assert.False(Rules.TypedMatches("Ich will frei sein.", "ich will frei sein"));
+        Assert.True(Rules.TypedMatches("Ich will  frei sein.", "ich will frei sein"));
+        Assert.True(Rules.TypedMatches("Ich will meiner Freundin wieder in die Augen schauen können.",
+            "ich will meiner freundin wider in die augen schauen koennen"));          // Tippfehler, Umlaut, Satzzeichen
+        Assert.True(Rules.TypedMatches("Für meine Gesundheit!", "fur meine gesundheit"));
+        Assert.False(Rules.TypedMatches("Ich will frei sein.", "irgendwas anderes"));
+        Assert.False(Rules.TypedMatches("Ich will meiner Freundin wieder in die Augen schauen können.", "ich will meiner freundin"));
         Assert.False(Rules.TypedMatches("", ""));
+        Assert.Equal("10 Minuten", Rules.FormatDuration(10));
+        Assert.Equal("24 Stunden", Rules.FormatDuration(24 * 60));
+        Assert.Equal("7 Tage", Rules.FormatDuration(7 * 24 * 60));
         Assert.False(Rules.AnswersValid(new Dictionary<string, string> { ["warum"] = "kurz" }));
         Assert.True(Rules.AnswersValid(new Dictionary<string, string> { ["warum"] = "weil ich es wirklich will", ["_drang"] = "7" }));
     }
@@ -187,7 +207,7 @@ public class EngineTests : IDisposable
     private static Request SetupRequest() => new()
     {
         Command = Command.Setup, Reasons = new() { "Ich will frei sein.", "Ich will Energie haben.", "Ich will ehrlich sein." },
-        CooldownHours = 24, WeeklyPauseMinutes = 60,
+        CooldownMinutes = 24 * 60, WeeklyPauseMinutes = 60,
     };
 
     [Fact]

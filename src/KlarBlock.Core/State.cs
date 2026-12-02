@@ -13,7 +13,7 @@ public sealed class State
     public DateTimeOffset InstalledAt { get; set; }
 
     /// <summary>Wartezeit vor Deinstallation, Freigaben und Lockerungen.</summary>
-    public int CooldownHours { get; set; } = Rules.DefaultCooldownHours;
+    public int CooldownMinutes { get; set; } = Rules.DefaultCooldownMinutes;
 
     /// <summary>Pausen-Kontingent pro Woche (Montag bis Sonntag).</summary>
     public int WeeklyPauseMinutes { get; set; } = Rules.DefaultWeeklyPauseMinutes;
@@ -73,7 +73,7 @@ public sealed class PauseRecord
         CancelledAt is { } c && c < PlannedEnd ? (c < StartsAt ? StartsAt : c) : PlannedEnd;
 }
 
-public enum ChangeKind { WeeklyPauseMinutes, CooldownHours, AllowDomain }
+public enum ChangeKind { WeeklyPauseMinutes, CooldownMinutes, AllowDomain }
 
 public sealed class PendingChange
 {

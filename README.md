@@ -7,11 +7,11 @@ Kostenloser Selbsthilfe-Blocker gegen Pornografie für Windows 10 und 11.
 ## Was es macht
 
 - **Sperrt über 100.000 Pornoseiten** systemweit, in jedem Browser und auch im Inkognito-Modus. Dazu Tor, Psiphon, Lantern, Ultrasurf, bekannte Web-Proxys und DNS-over-HTTPS-Server.
-- **Nerv-Popup:** Wer eine gesperrte Seite aufruft, bekommt ein Vollbild-Fenster mit den eigenen Gründen und dem Brief an sich selbst. Es geht erst nach 30 Sekunden weg, und nur wenn man einen Grund Wort für Wort abtippt. Einfügen ist gesperrt.
+- **Nerv-Popup:** Wer eine gesperrte Seite aufruft, bekommt ein Vollbild-Fenster mit den eigenen Gründen und dem Brief an sich selbst. Es geht erst nach 30 Sekunden weg, und nur wenn man einen der Gründe abtippt. Der Grund steht dabei auf dem Bildschirm, kleine Tippfehler, Groß-/Kleinschreibung und Satzzeichen sind egal. Einfügen ist gesperrt.
 - **Tor und Umgehungs-Tools:** `tor.exe` und ähnliche Programme werden sofort beendet. Brave-Tor-Fenster und „Sicheres DNS“ in Chrome, Edge, Brave und Firefox werden per Richtlinie abgeschaltet.
 - **Pause mit Wochenkontingent:** Standard 2 Stunden pro Woche, in Blöcken von 15, 30 oder 60 Minuten. Vor jeder Pause: Formular, Grund abtippen, 10 Minuten warten. Die Pause endet automatisch.
 - **Seite fälschlich gesperrt?** Freigabe mit Formular, wirksam nach der Wartezeit.
-- **Echte Deinstallation** über Windows „Einstellungen > Apps“, aber erst nach Anfrage, Formular und Wartezeit (Standard 24 Stunden).
+- **Echte Deinstallation** über Windows „Einstellungen > Apps“, aber erst nach Anfrage, Formular und Wartezeit (Standard 24 Stunden, mindestens 10 Minuten).
 - **Strenger geht sofort, lockerer nur mit Wartezeit:** Kontingent senken oder Wartezeit erhöhen wirkt sofort. Das Gegenteil braucht ein Formular und die Wartezeit.
 
 ## Installation

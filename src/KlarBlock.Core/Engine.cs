@@ -215,14 +215,14 @@ public sealed class Engine
             {
                 if (State.SetupDone && !State.UninstallConfirmed) throw new RuleException("KlarBlock ist schon eingerichtet.");
                 var reasons = (r.Reasons ?? new()).Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
-                var cooldown = r.CooldownHours ?? Rules.DefaultCooldownHours;
+                var cooldown = r.CooldownMinutes ?? Rules.DefaultCooldownMinutes;
                 var quota = r.WeeklyPauseMinutes ?? Rules.DefaultWeeklyPauseMinutes;
                 var error = Rules.CheckSetup(reasons, cooldown, quota);
                 if (error is not null) throw new RuleException(error);
                 State = new State
                 {
                     SetupDone = true, Reasons = reasons, Letter = (r.Letter ?? "").Trim(), InstalledAt = now,
-                    CooldownHours = cooldown, WeeklyPauseMinutes = quota, ListsUpdatedAt = State.ListsUpdatedAt,
+                    CooldownMinutes = cooldown, WeeklyPauseMinutes = quota, ListsUpdatedAt = State.ListsUpdatedAt,
                 };
                 Save();
                 SetDomains(new HashSet<string>(_domains, StringComparer.Ordinal));
@@ -269,12 +269,12 @@ public sealed class Engine
             case Command.ChangeSetting:
             {
                 if (r.Kind is null || r.Value is null) throw new RuleException("Ungültige Anfrage.");
-                var stricter = r.Kind == ChangeKind.WeeklyPauseMinutes ? r.Value <= State.WeeklyPauseMinutes : r.Value >= State.CooldownHours;
+                var stricter = r.Kind == ChangeKind.WeeklyPauseMinutes ? r.Value <= State.WeeklyPauseMinutes : r.Value >= State.CooldownMinutes;
                 if (!stricter) RequireAnswers(r);
                 var immediate = Rules.RequestSettingChange(State, r.Kind.Value, r.Value.Value, now);
                 if (!immediate) Journal("Lockerung angefordert", r.Answers!);
                 Save();
-                return immediate ? "Gespeichert." : $"Wird nach der Wartezeit von {State.CooldownHours} Stunden wirksam.";
+                return immediate ? "Gespeichert." : $"Wird nach der Wartezeit von {Rules.FormatDuration(State.CooldownMinutes)} wirksam.";
             }
 
             case Command.CancelSettingChange:
@@ -331,7 +331,7 @@ public sealed class Engine
             DaysActive = State.SetupDone ? (int)(now - State.InstalledAt).TotalDays : 0,
             AttemptsToday = _attempts.CountSince(now.Date),
             AttemptsThisWeek = _attempts.CountSince(Rules.WeekStart(now).DateTime),
-            CooldownHours = State.CooldownHours,
+            CooldownMinutes = State.CooldownMinutes,
             WeeklyPauseMinutes = State.WeeklyPauseMinutes,
             RemainingPauseMinutes = Rules.RemainingPauseMinutes(State, now),
             Paused = Rules.IsPaused(State, now),

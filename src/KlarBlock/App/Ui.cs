@@ -84,6 +84,23 @@ internal static class Ui
     public static void Info(IWin32Window? owner, string text) =>
         MessageBox.Show(owner, text, "KlarBlock", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
+    /// <summary>Auswahlliste für die Wartezeit (10 Minuten bis 7 Tage).</summary>
+    public static ComboBox CooldownPicker(int currentMinutes)
+    {
+        var cb = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200, BackColor = Panel, ForeColor = Fg };
+        var choices = Core.Rules.CooldownChoices.Union(new[] { currentMinutes }).OrderBy(m => m).ToList();
+        foreach (var m in choices) cb.Items.Add(new DurationItem(m));
+        cb.SelectedIndex = choices.IndexOf(currentMinutes);
+        return cb;
+    }
+
+    public static int Minutes(ComboBox cb) => ((DurationItem)cb.SelectedItem!).Minutes;
+
+    private sealed record DurationItem(int Minutes)
+    {
+        public override string ToString() => Core.Rules.FormatDuration(Minutes);
+    }
+
     public static string Time(DateTimeOffset? t) => t is null ? "" : t.Value.ToLocalTime().ToString("dd.MM.yyyy 'um' HH:mm 'Uhr'");
 
     public static readonly string[] Tips =

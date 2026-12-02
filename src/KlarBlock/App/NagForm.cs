@@ -42,7 +42,7 @@ internal sealed class NagForm : Form
             col.Controls.Add(Ui.Label(status.Letter, 13, FontStyle.Italic, maxWidth: 900));
         }
         col.Controls.Add(Ui.Label(Ui.Tips[Random.Shared.Next(Ui.Tips.Length)], 14, color: Ui.Accent));
-        col.Controls.Add(Ui.Label("Tipp diesen Grund ab, um weiterzumachen:", 12, color: Ui.Muted));
+        col.Controls.Add(Ui.Label("Tipp diesen Grund ab, um weiterzumachen. Kleine Tippfehler, Groß-/Kleinschreibung und Satzzeichen sind egal:", 12, color: Ui.Muted));
         col.Controls.Add(Ui.Label($"„{_target}“", 15, FontStyle.Bold, maxWidth: 900));
         _input = Ui.TextBox(noPaste: true);
         _input.Width = 800;

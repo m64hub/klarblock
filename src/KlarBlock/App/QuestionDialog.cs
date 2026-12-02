@@ -67,6 +67,7 @@ internal sealed class QuestionDialog : Form
         var reasons = status.Reasons.Count > 0 ? status.Reasons : new List<string> { "Ich will frei sein." };
         _target = reasons[Random.Shared.Next(reasons.Count)];
         col.Controls.Add(Ui.Label($"Tipp ab: „{_target}“", style: FontStyle.Bold, color: Ui.Accent));
+        col.Controls.Add(Ui.Label("Kleine Tippfehler, Groß-/Kleinschreibung und Satzzeichen sind egal.", 9.5f, color: Ui.Muted));
         _retype = Ui.TextBox(noPaste: true);
         col.Controls.Add(_retype);
 
@@ -95,7 +96,7 @@ internal sealed class QuestionDialog : Form
         }
         if (!Rules.TypedMatches(_target, _retype.Text))
         {
-            Ui.Error(this, "Der abgetippte Grund stimmt nicht genau überein.");
+            Ui.Error(this, "Der abgetippte Grund weicht zu stark ab. Schau noch mal auf den Text oben.");
             return;
         }
         foreach (var (key, box) in _answers) Answers[key] = box.Text.Trim();
