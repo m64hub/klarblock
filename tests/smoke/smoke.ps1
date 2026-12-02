@@ -35,6 +35,9 @@ Check ((Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Google\Chrome' -ErrorAction Si
 
 # 3. Aufruf einer gesperrten Seite landet beim Dienst
 try { $page = Invoke-WebRequest 'http://pornhub.com/' -UseBasicParsing -TimeoutSec 10 } catch { $page = $_.Exception.Response }
+Write-Host "HTTP-Antwort: $($page.StatusCode)"
+netstat -ano | Select-String ':80 ' | Select-Object -First 5 | Out-Host
+Get-Content "$env:ProgramData\KlarBlock\versuche.log" -ErrorAction SilentlyContinue | Out-Host
 Start-Sleep 1
 $status = Send @{ command = 'Status' }
 Check ($status.status.attemptsToday -ge 1) "Aufruf erkannt (Versuche heute: $($status.status.attemptsToday))"
