@@ -105,6 +105,7 @@ internal sealed class BlockerService : BackgroundService
                 var buf = new byte[8192];
                 var n = await stream.ReadAsync(buf, cts.Token);
                 var host = isHttp ? TrafficParser.ParseHttpHost(buf.AsSpan(0, n)) : TrafficParser.ParseSni(buf.AsSpan(0, n));
+                _engine.OnConnection(host); // vor der Antwort, damit der Versuch sofort gezählt ist
                 if (isHttp)
                 {
                     var header = Encoding.ASCII.GetBytes(
@@ -112,7 +113,6 @@ internal sealed class BlockerService : BackgroundService
                     await stream.WriteAsync(header, cts.Token);
                     await stream.WriteAsync(BlockPage, cts.Token);
                 }
-                _engine.OnConnection(host);
             }
             catch (Exception) { }
         }
