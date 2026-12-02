@@ -55,6 +55,7 @@ iscc installer\KlarBlock.iss
 ## Grenzen (ehrlich gesagt)
 
 - Wer Administratorrechte hat und es wirklich will, kann KlarBlock aushebeln. Ziel ist, den Impuls lange genug zu unterbrechen, nicht eine Festung.
+- Belegt ein anderes Programm Port 80 (z. B. IIS), wirkt die Sperre trotzdem, aber bei unverschlüsselten `http://`-Aufrufen erscheint kein Popup. Fast alle Seiten laufen heute über `https://`, dort klappt es.
 - Wird die Tray-App beendet, bleibt die Sperre aktiv, aber das Popup erscheint erst nach der nächsten Anmeldung wieder.
 - Bilder auf „normalen“ Seiten (Reddit, X, Bildersuche) werden nicht gefiltert. Tipp: SafeSearch erzwingen und zusätzlich einen Familien-DNS wie CleanBrowsing eintragen.
 - Kommerzielle VPN-Apps werden nicht generell gesperrt.

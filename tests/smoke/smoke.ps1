@@ -35,16 +35,20 @@ Check ((Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Google\Chrome' -ErrorAction Si
 
 # 3. Aufruf einer gesperrten Seite landet beim Dienst
 try { $page = Invoke-WebRequest 'http://pornhub.com/' -UseBasicParsing -TimeoutSec 10 } catch { $page = $_.Exception.Response }
-Write-Host "HTTP-Antwort: $($page.StatusCode)"
-netstat -ano | Select-String ':80 ' | Select-Object -First 5 | Out-Host
-Get-Content "$env:ProgramData\KlarBlock\versuche.log" -ErrorAction SilentlyContinue | Out-Host
+$svcPid = (Get-CimInstance Win32_Service -Filter "Name='KlarBlock'").ProcessId
+$owner80 = (Get-NetTCPConnection -LocalPort 80 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1).OwningProcess
 Start-Sleep 1
 $status = Send @{ command = 'Status' }
-Check ($status.status.attemptsToday -ge 1) "Aufruf erkannt (Versuche heute: $($status.status.attemptsToday))"
+if ($owner80 -ne $svcPid) {
+  # Auf GitHub-Rechnern belegt IIS (http.sys) Port 80. Dann wirkt die Sperre, nur ohne Popup bei http://.
+  Write-Host "SKIP HTTP-Erkennung: Port 80 gehoert Prozess $owner80 (nicht KlarBlock)"
+} else {
+  Check ($status.status.attemptsToday -ge 1) "HTTP-Aufruf erkannt (Versuche heute: $($status.status.attemptsToday))"
+}
 try { Invoke-WebRequest 'https://www.pornhub.com/' -UseBasicParsing -TimeoutSec 10 | Out-Null } catch { }
 Start-Sleep 1
 $status2 = Send @{ command = 'Status' }
-Check ($status2.status.attemptsToday -gt $status.status.attemptsToday) 'HTTPS-Aufruf erkannt (SNI)'
+Check ($status2.status.attemptsToday -gt $status.status.attemptsToday) "HTTPS-Aufruf erkannt (SNI, Versuche heute: $($status2.status.attemptsToday))"
 
 # 4. Hosts-Datei manipulieren -> wird repariert
 $orig = Get-Content $hosts -Raw
