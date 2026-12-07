@@ -21,6 +21,8 @@ public class BlocklistTests
         var set = Blocklist.Build(new[] { new[] { "example.com", "harmlos.de" } }, new[] { "harmlos.de" });
         Assert.Contains("www.example.com", set);
         Assert.Contains("dist.torproject.org", set);
+        Assert.Contains("api.sec-tunnel.com", set);   // Opera-VPN
+        Assert.Contains("api.surfeasy.com", set);
         Assert.DoesNotContain("harmlos.de", set);
         Assert.DoesNotContain("www.harmlos.de", set);
     }

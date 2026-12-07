@@ -22,6 +22,13 @@ public static partial class Blocklist
         "psiphon.ca", "psiphon3.com", "ultrasurf.us", "getlantern.org",
         "hide.me", "hidester.com", "croxyproxy.com", "croxyproxy.rocks", "kproxy.com", "proxysite.com",
         "4everproxy.com", "hidemyass.com", "proxyium.com", "blockaway.net", "plainproxies.com", "proxyscrape.com",
+        // Eingebautes VPN von Opera / Opera GX (SurfEasy) und Opera-Turbo-Proxy.
+        // Ohne diese Server bekommt der Browser keine VPN-Zugangsdaten und verbindet nicht.
+        "api.sec-tunnel.com", "api2.sec-tunnel.com", "api.surfeasy.com", "api2.surfeasy.com",
+        "opera-proxy.net", "sitecheck2.opera.com", "opera-mini.net",
+        "eu0.sec-tunnel.com", "eu1.sec-tunnel.com", "eu2.sec-tunnel.com", "eu3.sec-tunnel.com",
+        "am0.sec-tunnel.com", "am1.sec-tunnel.com", "as0.sec-tunnel.com", "as1.sec-tunnel.com",
+        "de0.sec-tunnel.com", "de1.sec-tunnel.com", "nl0.sec-tunnel.com", "us0.sec-tunnel.com",
         "dns.google", "dns.google.com", "cloudflare-dns.com", "chrome.cloudflare-dns.com",
         "mozilla.cloudflare-dns.com", "one.one.one.one", "dns.quad9.net", "doh.opendns.com",
         "doh.cleanbrowsing.org", "dns.adguard.com", "dns.adguard-dns.com",

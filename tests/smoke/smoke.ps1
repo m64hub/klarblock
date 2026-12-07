@@ -30,6 +30,7 @@ $resp = Send @{ command = 'Setup'; reasons = @('Ich will frei sein.', 'Ich will 
 Check $resp.ok "Einrichtung ueber Pipe ($($resp.error))"
 Start-Sleep 3
 Check (Select-String -Path $hosts -Pattern 'KlarBlock BEGIN' -Quiet) 'Sperre in der Hosts-Datei'
+Check (Select-String -Path $hosts -Pattern 'api\.sec-tunnel\.com' -Quiet) 'Opera-VPN-Server in der Hosts-Datei'
 Check ($resp.status.domainCount -gt 50000) "Mitgelieferte Listen geladen ($($resp.status.domainCount) Domains)"
 Check ((Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Google\Chrome' -ErrorAction SilentlyContinue).DnsOverHttpsMode -eq 'off') 'Chrome-Richtlinie gesetzt'
 
