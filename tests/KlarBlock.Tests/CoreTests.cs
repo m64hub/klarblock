@@ -263,6 +263,48 @@ public class EngineTests : IDisposable
     }
 
     [Fact]
+    public void OperaVpnIsStoppedAndSwitchedOff()
+    {
+        var e = NewEngine();
+        var hits = new List<string>();
+        e.Blocked += b => hits.Add(b.What);
+        e.Handle(SetupRequest());
+        const string prefs = "{\"browser\":{\"x\":1},\"freedom\":{\"proxy_switcher\":{\"enabled\":true,\"automatic_connection\":true,\"country_code\":\"EU\"}}}";
+        _p.Files["gx"] = prefs;
+        _p.Files["normal"] = "{\"freedom\":{\"proxy_switcher\":{\"enabled\":false}}}";
+        _p.Running.Add((7, "opera"));
+        _p.Running.Add((8, "notepad"));
+        e.Tick();
+        Assert.Contains(7, _p.Killed);
+        Assert.DoesNotContain(8, _p.Killed);
+        Assert.Contains("Opera-VPN", hits);
+        Assert.False(OperaVpn.IsEnabled(_p.Files["gx"]));
+        Assert.Contains("\"country_code\":\"EU\"", _p.Files["gx"]);   // Rest bleibt erhalten
+        Assert.Contains("\"browser\"", _p.Files["gx"]);
+        // Opera ohne VPN darf laufen
+        _p.Running.Add((9, "opera"));
+        e.Tick();
+        Assert.DoesNotContain(9, _p.Killed);
+        // VPN an, Opera nicht offen: nur still ausschalten, kein Popup
+        hits.Clear();
+        _p.Running.Clear();
+        _p.Files["gx"] = prefs;
+        _now = _now.AddSeconds(31);
+        e.Tick();
+        Assert.False(OperaVpn.IsEnabled(_p.Files["gx"]));
+        Assert.Empty(hits);
+    }
+
+    [Fact]
+    public void OperaVpnParsingIsRobust()
+    {
+        Assert.False(OperaVpn.IsEnabled("kaputt{"));
+        Assert.False(OperaVpn.IsEnabled("{}"));
+        Assert.Null(OperaVpn.Disable("{\"freedom\":{}}"));
+        Assert.True(OperaVpn.IsEnabled("{\"freedom\":{\"proxy_switcher\":{\"enabled\":true}}}"));
+    }
+
+    [Fact]
     public void AllowlistTakesEffectAfterCooldown()
     {
         var e = NewEngine();
@@ -291,6 +333,10 @@ public class EngineTests : IDisposable
         public IEnumerable<(int Pid, string Name)> Processes() => Running.ToList();
         public void Kill(int pid) { Killed.Add(pid); Running.RemoveAll(r => r.Item1 == pid); }
         public Task<string?> DownloadAsync(string url) => Task.FromResult<string?>(null);
+        public readonly Dictionary<string, string> Files = new();
+        public IEnumerable<string> OperaPreferenceFiles() => Files.Keys.ToList();
+        public string? ReadFile(string path) => Files.TryGetValue(path, out var t) ? t : null;
+        public void WriteFile(string path, string text) => Files[path] = text;
         public string? ReadBundledList(string fileName) =>
             fileName.StartsWith("steven") ? "0.0.0.0 pornsite-example.com\n0.0.0.0 other-example.net\n" : null;
     }

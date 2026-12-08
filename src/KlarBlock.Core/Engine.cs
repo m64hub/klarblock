@@ -11,6 +11,11 @@ public interface IPlatform
     void Kill(int pid);
     Task<string?> DownloadAsync(string url);
     string? ReadBundledList(string fileName);
+
+    /// <summary>Alle "Preferences"-Dateien von Opera- und Opera-GX-Profilen aller Benutzer.</summary>
+    IEnumerable<string> OperaPreferenceFiles();
+    string? ReadFile(string path);
+    void WriteFile(string path, string text);
 }
 
 /// <summary>
@@ -162,11 +167,44 @@ public sealed class Engine
     private void KillBlockedProcesses()
     {
         if (!Active) return;
-        foreach (var (pid, name) in _platform.Processes())
+        var processes = _platform.Processes().ToList();
+        foreach (var (pid, name) in processes)
         {
             if (!Blocklist.BlockedProcesses.Contains(name)) continue;
             _platform.Kill(pid);
             Hit(name + ".exe");
+        }
+        if (!Rules.IsPaused(State, Now)) CheckOperaVpn(processes);
+    }
+
+    /// <summary>
+    /// Opera-VPN: Ist es in einem Profil eingeschaltet, wird Opera beendet und das VPN in der Profildatei ausgeschaltet.
+    /// Danach lässt sich Opera ganz normal wieder öffnen, nur ohne VPN.
+    /// </summary>
+    private DateTimeOffset _lastOperaCheck = DateTimeOffset.MinValue;
+
+    private void CheckOperaVpn(List<(int Pid, string Name)> processes)
+    {
+        // Läuft Opera, bei jedem Durchlauf prüfen, sonst nur alle 30 Sekunden.
+        var operaRunning = processes.Any(p => string.Equals(p.Name, OperaVpn.ProcessName, StringComparison.OrdinalIgnoreCase));
+        if (!operaRunning && Now - _lastOperaCheck < TimeSpan.FromSeconds(30)) return;
+        _lastOperaCheck = Now;
+        var enabled = _platform.OperaPreferenceFiles()
+            .Select(f => (File: f, Text: _platform.ReadFile(f)))
+            .Where(x => x.Text is not null && OperaVpn.IsEnabled(x.Text))
+            .ToList();
+        if (enabled.Count == 0) return;
+
+        var running = processes.Where(p => string.Equals(p.Name, OperaVpn.ProcessName, StringComparison.OrdinalIgnoreCase)).ToList();
+        foreach (var (pid, _) in running) _platform.Kill(pid);
+        if (running.Count > 0) Hit("Opera-VPN");
+
+        foreach (var (file, _) in enabled)
+        {
+            // Nach dem Beenden neu lesen: Opera kann die Datei kurz vorher noch geschrieben haben.
+            var current = _platform.ReadFile(file);
+            var fixedText = current is null ? null : OperaVpn.Disable(current);
+            if (fixedText is not null) _platform.WriteFile(file, fixedText);
         }
     }
 

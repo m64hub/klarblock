@@ -63,6 +63,21 @@ $p = Start-Process "$env:TEMP\tor.exe" -ArgumentList '-n','100','127.0.0.1' -Pas
 Start-Sleep 6
 Check ($p.HasExited) 'tor.exe beendet'
 
+# 5b. Opera-GX-VPN: eingeschaltet -> Opera beendet, VPN in der Profildatei aus
+$gx = "$env:APPDATA\Opera Software\Opera GX Stable"
+New-Item -ItemType Directory -Force $gx | Out-Null
+'{"browser":{"x":1},"freedom":{"proxy_switcher":{"enabled":true,"automatic_connection":true,"country_code":"EU"}}}' | Set-Content "$gx\Preferences" -Encoding ascii
+Copy-Item "$env:SystemRoot\System32\ping.exe" "$env:TEMP\opera.exe"
+$op = Start-Process "$env:TEMP\opera.exe" -ArgumentList '-n','100','127.0.0.1' -PassThru -WindowStyle Hidden
+Start-Sleep 6
+Check ($op.HasExited) 'Opera mit eingeschaltetem VPN beendet'
+$prefs = Get-Content "$gx\Preferences" -Raw | ConvertFrom-Json
+Check ($prefs.freedom.proxy_switcher.enabled -eq $false) 'Opera-VPN in der Profildatei ausgeschaltet'
+$op2 = Start-Process "$env:TEMP\opera.exe" -ArgumentList '-n','8','127.0.0.1' -PassThru -WindowStyle Hidden
+Start-Sleep 4
+Check (-not $op2.HasExited) 'Opera ohne VPN laeuft normal'
+$op2 | Stop-Process -Force -ErrorAction SilentlyContinue
+
 # 6. Pause braucht Formular
 $resp = Send @{ command = 'RequestPause'; minutes = 15 }
 Check (-not $resp.ok) 'Pause ohne Formular abgelehnt'
