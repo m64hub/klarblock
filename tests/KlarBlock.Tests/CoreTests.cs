@@ -340,4 +340,14 @@ public class EngineTests : IDisposable
         public string? ReadBundledList(string fileName) =>
             fileName.StartsWith("steven") ? "0.0.0.0 pornsite-example.com\n0.0.0.0 other-example.net\n" : null;
     }
+
+    [Fact]
+    public void GeneralAdNetworksAreNeverBlocked()
+    {
+        var set = Blocklist.Build(new[] { new[] { "a.twiago.com", "images.taboola.com", "taboola.com", "ads.exoclick.com", "pornhub.com" } }, Array.Empty<string>());
+        Assert.False(Blocklist.IsBlocked("a.twiago.com", set));
+        Assert.False(Blocklist.IsBlocked("www.taboola.com", set));
+        Assert.True(Blocklist.IsBlocked("ads.exoclick.com", set));
+        Assert.True(Blocklist.IsBlocked("pornhub.com", set));
+    }
 }

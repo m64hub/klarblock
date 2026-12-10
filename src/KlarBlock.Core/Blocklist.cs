@@ -82,11 +82,28 @@ public static partial class Blocklist
         return d;
     }
 
+    /// <summary>
+    /// Allgemeine Werbe- und Empfehlungsnetzwerke, die auf ganz normalen Seiten laufen.
+    /// Einzelne Listen sperren Teile davon; das löst sonst auf harmlosen Seiten das Popup aus.
+    /// Reine Porno-Werbenetzwerke (z. B. exoclick, trafficjunky) bleiben gesperrt.
+    /// </summary>
+    public static readonly string[] NeverBlock =
+    {
+        "twiago.com", "adform.net", "taboola.com", "outbrain.com", "adnxs.com", "criteo.com",
+        "adition.com", "doubleclick.net", "googlesyndication.com", "smartadserver.com", "yieldlab.net",
+        "plista.com", "ligatus.com", "stroeerdigitalmedia.de",
+    };
+
+    /// <summary>True, wenn die Domain zu einem Netzwerk aus <see cref="NeverBlock"/> gehört.</summary>
+    public static bool IsNeverBlocked(string domain) =>
+        NeverBlock.Any(n => domain == n || domain.EndsWith("." + n, StringComparison.Ordinal));
+
     /// <summary>Kombiniert heruntergeladene Listen, Umgehungs-Domains und www-Varianten, ohne Freigaben.</summary>
     public static HashSet<string> Build(IEnumerable<IEnumerable<string>> lists, IEnumerable<string> allowlist)
     {
         var all = new HashSet<string>(StringComparer.Ordinal);
         foreach (var list in lists) all.UnionWith(list);
+        all.RemoveWhere(IsNeverBlocked);
         all.UnionWith(BypassDomains);
         foreach (var d in all.ToList())
         {
