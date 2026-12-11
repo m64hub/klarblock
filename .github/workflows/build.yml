@@ -1,8 +1,8 @@
-name: Build KlarBlock.exe
+name: Build KlarBlock
 
 on:
   push:
-    branches: [main]
+    branches: [main, v2]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -15,29 +15,58 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-dotnet@v4
         with:
-          python-version: "3.12"
-      - run: pip install pytest
-      - run: python -m pytest -q test_klarblock.py
+          dotnet-version: "8.0.x"
+      - run: dotnet test tests/KlarBlock.Tests --nologo
 
   build:
     needs: test
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-dotnet@v4
         with:
-          python-version: "3.12"
-      - run: python -m pip install pyinstaller
-      - run: python -m PyInstaller --onefile --noconsole --uac-admin --name KlarBlock klarblock.py
+          dotnet-version: "8.0.x"
+
+      - name: Version bestimmen
+        shell: pwsh
+        run: |
+          [xml]$props = Get-Content Directory.Build.props
+          $v = $props.Project.PropertyGroup.Version
+          "VERSION=$v" | Out-File -Append $env:GITHUB_ENV
+
+      - name: Blocklisten zum Mitliefern laden
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force lists | Out-Null
+          Invoke-WebRequest https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn-only/hosts -OutFile lists/stevenblack-porn.txt
+          Invoke-WebRequest https://raw.githubusercontent.com/4skinSkywalker/Anti-Porn-HOSTS-File/master/HOSTS.txt -OutFile lists/anti-porn-hosts.txt
+
+      - name: App veröffentlichen
+        run: dotnet publish src/KlarBlock/KlarBlock.csproj -c Release -r win-x64 --self-contained true -o publish -p:DebugType=none
+
+      - name: Installer bauen
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc /Qp "/DAppVersion=$env:VERSION" installer\KlarBlock.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Rauchtest (installieren, sperren, entfernen)
+        shell: pwsh
+        timeout-minutes: 10
+        run: ./tests/smoke/smoke.ps1
+
       - uses: actions/upload-artifact@v4
         with:
-          name: KlarBlock
-          path: dist/KlarBlock.exe
+          name: KlarBlock-Setup
+          path: output/KlarBlock-Setup-*.exe
+
       - name: Release (bei Tag v*)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/KlarBlock.exe
+          files: output/KlarBlock-Setup-*.exe
           generate_release_notes: true

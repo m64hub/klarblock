@@ -1,8 +1,8 @@
 @echo off
 REM ============================================================
 REM  KlarBlock - Notfall-Entfernung
-REM  Entfernt KlarBlock vollstaendig, OHNE 24-Stunden-Wartezeit.
-REM  Gedacht zum Testen und fuer echte Notfaelle (z. B. defekte Installation).
+REM  Entfernt KlarBlock (Version 1 und 2) vollstaendig, OHNE Wartezeit.
+REM  Nur fuer Entwickler und defekte Installationen. Wird NICHT mit dem Installer ausgeliefert.
 REM  Rechtsklick > "Als Administrator ausfuehren".
 REM ============================================================
 net session >nul 2>&1
@@ -12,7 +12,10 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo [1/6] Geplante Aufgaben entfernen ...
+echo [1/6] Dienst und geplante Aufgaben entfernen ...
+sc stop KlarBlock >nul 2>&1
+sc delete KlarBlock >nul 2>&1
+reg delete "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" /v KlarBlock /f >nul 2>&1
 schtasks /delete /f /tn "KlarBlock" >nul 2>&1
 schtasks /delete /f /tn "KlarBlock-Waechter" >nul 2>&1
 
@@ -37,13 +40,16 @@ reg delete "HKLM\SOFTWARE\Policies\BraveSoftware\Brave" /v TorDisabled /f >nul 2
 reg delete "HKLM\SOFTWARE\Policies\Mozilla\Firefox\DNSOverHTTPS" /v Enabled /f >nul 2>&1
 reg delete "HKLM\SOFTWARE\Policies\Mozilla\Firefox\DNSOverHTTPS" /v Locked /f >nul 2>&1
 
-echo [5/6] Programmdateien und Einstellungen loeschen ...
+echo [5/6] Programmdateien, Einstellungen und Apps-Eintrag loeschen ...
 rmdir /s /q "%ProgramFiles%\KlarBlock" >nul 2>&1
 rmdir /s /q "%ProgramData%\KlarBlock" >nul 2>&1
+reg delete "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{7B3E2C1A-6F4D-4B8E-9C2A-5D1E8F0A9B47}_is1" /f >nul 2>&1
+rmdir /s /q "%ProgramData%\Microsoft\Windows\Start Menu\Programs\KlarBlock" >nul 2>&1
 
 echo [6/6] DNS-Cache leeren ...
 ipconfig /flushdns >nul
 
 echo.
+sc query KlarBlock >nul 2>&1 && echo WARNUNG: Der Dienst ist noch da. Bitte PC neu starten und dieses Skript noch einmal ausfuehren.
 echo KlarBlock wurde entfernt. Browser einmal komplett schliessen und neu oeffnen.
 pause
