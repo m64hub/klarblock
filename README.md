@@ -27,7 +27,7 @@ Schild-Symbol > Status > „Deinstallation anfordern …“, Fragen beantworten,
 
 Wer KlarBlock vorher über „Einstellungen > Apps“ deinstallieren will, bekommt einen Hinweis und landet im Statusfenster.
 
-**Für Entwickler und defekte Installationen:** `notfall-entfernen.bat` mit Rechtsklick > „Als Administrator ausführen“ entfernt alles sofort. Das Skript ist nicht im Installer enthalten. So kommst du dran:
+**Für Entwickler und defekte Installationen:** `notfall-entfernen.bat` per Doppelklick starten (fragt selbst nach Administratorrechten) entfernt alles sofort. Vorher aus der ZIP entpacken. Das Skript ist nicht im Installer enthalten. So kommst du dran:
 
 - **Actions:** Reiter „Actions“ > neuester grüner Lauf > ganz unten unter „Artifacts“ > `Notfall-Entfernen` (ZIP, entpacken).
 - **PowerShell (als Administrator):** `irm https://raw.githubusercontent.com/m64hub/klarblock/main/notfall-entfernen.bat -OutFile "$env:USERPROFILE\Desktop\notfall-entfernen.bat"` legt die Datei auf den Desktop (vor dem Merge `main` durch `v2` ersetzen).

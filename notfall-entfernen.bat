@@ -3,13 +3,32 @@ REM ============================================================
 REM  KlarBlock - Notfall-Entfernung
 REM  Entfernt KlarBlock (Version 1 und 2) vollstaendig, OHNE Wartezeit.
 REM  Nur fuer Entwickler und defekte Installationen. Wird NICHT mit dem Installer ausgeliefert.
-REM  Rechtsklick > "Als Administrator ausfuehren".
+REM  Doppelklick genuegt, die Admin-Abfrage kommt automatisch.
 REM ============================================================
-net session >nul 2>&1
-if errorlevel 1 (
-  echo Bitte mit Rechtsklick ^> "Als Administrator ausfuehren" starten.
+REM Aus einer ZIP heraus gestartet? Dann liegt die Datei nur in einem Temp-Ordner.
+echo "%~dp0" | find /i ".zip" >nul
+if not errorlevel 1 (
+  echo.
+  echo Das Skript liegt noch in der ZIP-Datei.
+  echo Bitte zuerst entpacken: Rechtsklick auf die ZIP ^> "Alle extrahieren ..."
+  echo Dann im entpackten Ordner doppelt auf notfall-entfernen.bat klicken.
+  echo.
   pause
   exit /b 1
+)
+
+REM Ohne Administratorrechte: sich selbst mit Admin-Abfrage neu starten.
+net session >nul 2>&1
+if errorlevel 1 (
+  echo Administratorrechte werden angefordert. Bitte im naechsten Fenster auf "Ja" klicken ...
+  powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath '%~f0' -Verb RunAs" >nul 2>&1
+  if errorlevel 1 (
+    echo.
+    echo Die Admin-Abfrage wurde abgelehnt oder ist fehlgeschlagen.
+    echo Alternativ: Rechtsklick auf die Datei ^> "Weitere Optionen anzeigen" ^> "Als Administrator ausfuehren".
+    pause
+  )
+  exit /b
 )
 
 echo [1/6] Dienst und geplante Aufgaben entfernen ...
