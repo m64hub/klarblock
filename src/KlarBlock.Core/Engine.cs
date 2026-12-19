@@ -202,7 +202,8 @@ public sealed class Engine
             .ToList();
         if (enabled.Count == 0) return;
 
-        var running = processes.Where(p => string.Equals(p.Name, OperaVpn.ProcessName, StringComparison.OrdinalIgnoreCase)).ToList();
+        // Frisch abfragen: Opera kann seit der letzten Prozessliste gestartet worden sein.
+        var running = _platform.Processes().Where(p => string.Equals(p.Name, OperaVpn.ProcessName, StringComparison.OrdinalIgnoreCase)).ToList();
         foreach (var (pid, _) in running) _platform.Kill(pid);
         if (running.Count > 0) Hit("Opera-VPN");
 
