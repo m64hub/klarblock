@@ -8,6 +8,9 @@ https://github.com/StevenBlack/hosts
 
 MIT License, Copyright (c) Steven Black
 
+Zusätzlich wird die allgemeine Werbe- und Tracking-Liste (`hosts`) desselben Projekts geladen, aber nicht
+gesperrt: Sie dient nur als Filter, um Werbe-Domains aus den Porno-Listen zu entfernen.
+
 ## Anti-Porn-HOSTS-File
 
 https://github.com/4skinSkywalker/Anti-Porn-HOSTS-File

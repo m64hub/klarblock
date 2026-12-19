@@ -43,7 +43,9 @@ public sealed class Engine
         _platform = platform;
         _clock = clock ?? (() => DateTimeOffset.Now);
         _statePath = Path.Combine(dataDir, "state.json");
-        _listPath = Path.Combine(dataDir, "blocklist.txt");
+        // Neuer Dateiname, damit alte, ungefilterte Listen (mit Werbe-Domains) nicht weiter benutzt werden.
+        _listPath = Path.Combine(dataDir, "blocklist-v2.txt");
+        try { File.Delete(Path.Combine(dataDir, "blocklist.txt")); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         _attempts = new AttemptLog(Path.Combine(dataDir, "versuche.log"));
         State = State.Load(_statePath);
         LoadDomains();
@@ -67,13 +69,14 @@ public sealed class Engine
 
     private HashSet<string> LoadBundled()
     {
-        var all = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (_, _, file) in Blocklist.Sources)
+        var lists = new List<(bool, ISet<string>)>();
+        foreach (var (_, _, file, trusted) in Blocklist.Sources)
         {
             var text = _platform.ReadBundledList(file);
-            if (text is not null) all.UnionWith(Blocklist.Parse(text));
+            if (text is not null) lists.Add((trusted, Blocklist.Parse(text)));
         }
-        return all;
+        var ads = _platform.ReadBundledList(Blocklist.AdReference.FileName);
+        return Blocklist.Combine(lists, ads is null ? null : Blocklist.Parse(ads));
     }
 
     private void SetDomains(HashSet<string> raw)
@@ -85,16 +88,20 @@ public sealed class Engine
     /// <summary>Lädt alle Listen neu. Fällt auf die mitgelieferten Listen zurück, wenn offline.</summary>
     public async Task<int> UpdateListsAsync()
     {
-        var raw = new HashSet<string>(StringComparer.Ordinal);
+        var lists = new List<(bool, ISet<string>)>();
         var anyDownloaded = false;
-        foreach (var (_, url, file) in Blocklist.Sources)
+        foreach (var (_, url, file, trusted) in Blocklist.Sources)
         {
             var text = await _platform.DownloadAsync(url) ?? _platform.ReadBundledList(file);
             if (text is null) continue;
             var parsed = Blocklist.Parse(text);
-            if (parsed.Count > 1000) { raw.UnionWith(parsed); anyDownloaded = true; }
+            if (parsed.Count > 1000) { lists.Add((trusted, parsed)); anyDownloaded = true; }
         }
         if (!anyDownloaded) return _domains.Count;
+        var adText = await _platform.DownloadAsync(Blocklist.AdReference.Url) ?? _platform.ReadBundledList(Blocklist.AdReference.FileName);
+        var adDomains = adText is null ? null : Blocklist.Parse(adText);
+        if (adDomains is { Count: < 1000 }) adDomains = null;
+        var raw = Blocklist.Combine(lists, adDomains);
         lock (_lock)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_listPath)!);

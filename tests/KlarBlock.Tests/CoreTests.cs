@@ -338,7 +338,7 @@ public class EngineTests : IDisposable
         public string? ReadFile(string path) => Files.TryGetValue(path, out var t) ? t : null;
         public void WriteFile(string path, string text) => Files[path] = text;
         public string? ReadBundledList(string fileName) =>
-            fileName.StartsWith("steven") ? "0.0.0.0 pornsite-example.com\n0.0.0.0 other-example.net\n" : null;
+            fileName == "stevenblack-porn.txt" ? "0.0.0.0 pornsite-example.com\n0.0.0.0 other-example.net\n" : null;
     }
 
     [Fact]
@@ -349,5 +349,38 @@ public class EngineTests : IDisposable
         Assert.False(Blocklist.IsBlocked("www.taboola.com", set));
         Assert.True(Blocklist.IsBlocked("ads.exoclick.com", set));
         Assert.True(Blocklist.IsBlocked("pornhub.com", set));
+    }
+
+    [Fact]
+    public void MainstreamTelemetryIsNeverBlocked()
+    {
+        var set = Blocklist.Build(new[] { new[] { "c.msn.com", "c.de.msn.com", "rad.live.com", "tse1.explicit.bing.net", "bimbolive.com" } }, Array.Empty<string>());
+        Assert.False(Blocklist.IsBlocked("c.msn.com", set));
+        Assert.False(Blocklist.IsBlocked("c.de.msn.com", set));
+        Assert.False(Blocklist.IsBlocked("rad.live.com", set));
+        Assert.True(Blocklist.IsBlocked("tse1.explicit.bing.net", set));   // Erwachsenen-Bildersuche bleibt gesperrt
+        Assert.True(Blocklist.IsBlocked("bimbolive.com", set));            // endet auf "live.com", ist aber eine andere Domain
+    }
+
+    [Fact]
+    public void CombineDropsAdDomainsOnlyFromUntrustedLists()
+    {
+        var trusted = new HashSet<string> { "pornhub.com", "tracker-auf-pornoseite.net" };
+        var noisy = new HashSet<string> { "metrics.sephora.com", "2o7.net", "sexcam-ads.com", "echte-pornoseite.com" };
+        var ads = new HashSet<string> { "metrics.sephora.com", "2o7.net", "sexcam-ads.com", "tracker-auf-pornoseite.net" };
+        var set = Blocklist.Combine(new (bool, ISet<string>)[] { (true, trusted), (false, noisy) }, ads);
+        Assert.Contains("pornhub.com", set);
+        Assert.Contains("tracker-auf-pornoseite.net", set);   // steht in der vertrauenswürdigen Liste
+        Assert.Contains("echte-pornoseite.com", set);         // nicht in der Werbeliste
+        Assert.Contains("sexcam-ads.com", set);               // Name klingt nach Porno
+        Assert.DoesNotContain("metrics.sephora.com", set);
+        Assert.DoesNotContain("2o7.net", set);
+    }
+
+    [Fact]
+    public void CombineWithoutAdListKeepsEverything()
+    {
+        var set = Blocklist.Combine(new (bool, ISet<string>)[] { (false, new HashSet<string> { "2o7.net" }) }, null);
+        Assert.Contains("2o7.net", set);
     }
 }

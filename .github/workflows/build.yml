@@ -42,6 +42,7 @@ jobs:
           New-Item -ItemType Directory -Force lists | Out-Null
           Invoke-WebRequest https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn-only/hosts -OutFile lists/stevenblack-porn.txt
           Invoke-WebRequest https://raw.githubusercontent.com/4skinSkywalker/Anti-Porn-HOSTS-File/master/HOSTS.txt -OutFile lists/anti-porn-hosts.txt
+          Invoke-WebRequest https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts -OutFile lists/stevenblack-ads.txt
 
       - name: App veröffentlichen
         run: dotnet publish src/KlarBlock/KlarBlock.csproj -c Release -r win-x64 --self-contained true -o publish -p:DebugType=none
@@ -63,6 +64,11 @@ jobs:
         with:
           name: KlarBlock-Setup
           path: output/KlarBlock-Setup-*.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Notfall-Entfernen
+          path: notfall-entfernen.bat
 
       - name: Release (bei Tag v*)
         if: startsWith(github.ref, 'refs/tags/v')

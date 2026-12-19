@@ -5,12 +5,46 @@ namespace KlarBlock.Core;
 /// <summary>Liest, kombiniert und prüft Blocklisten.</summary>
 public static partial class Blocklist
 {
-    /// <summary>Gepflegte, frei lizenzierte Listen (beide MIT-Lizenz, siehe THIRD-PARTY-NOTICES.md).</summary>
-    public static readonly (string Name, string Url, string FileName)[] Sources =
+    /// <summary>
+    /// Gepflegte, frei lizenzierte Listen (beide MIT-Lizenz, siehe THIRD-PARTY-NOTICES.md).
+    /// Trusted = reine Porno-Liste. Nicht vertrauenswürdige Listen enthalten auch allgemeine Werbe- und
+    /// Tracking-Domains (z. B. c.msn.com); die werden mit <see cref="AdReference"/> herausgefiltert.
+    /// </summary>
+    public static readonly (string Name, string Url, string FileName, bool Trusted)[] Sources =
     {
-        ("StevenBlack/hosts (porn)", "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn-only/hosts", "stevenblack-porn.txt"),
-        ("4skinSkywalker/Anti-Porn-HOSTS-File", "https://raw.githubusercontent.com/4skinSkywalker/Anti-Porn-HOSTS-File/master/HOSTS.txt", "anti-porn-hosts.txt"),
+        ("StevenBlack/hosts (porn)", "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn-only/hosts", "stevenblack-porn.txt", true),
+        ("4skinSkywalker/Anti-Porn-HOSTS-File", "https://raw.githubusercontent.com/4skinSkywalker/Anti-Porn-HOSTS-File/master/HOSTS.txt", "anti-porn-hosts.txt", false),
     };
+
+    /// <summary>
+    /// Allgemeine Werbe-, Tracking- und Malware-Liste von StevenBlack (MIT). Wird NICHT gesperrt, sondern nur
+    /// als Filter benutzt: Was dort steht, ist Werbung oder Tracking und kein Porno, außer der Name sagt es.
+    /// </summary>
+    public static readonly (string Name, string Url, string FileName) AdReference =
+        ("StevenBlack/hosts (Werbung & Tracking, nur als Filter)", "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts", "stevenblack-ads.txt");
+
+    [GeneratedRegex(@"porn|sex|xxx|fuck|nude|naked|nud[ei]|adult|tube|milf|teen|gay|lesb|hentai|nsfw|escort|erot|fetish|bdsm|cock|pussy|tits|boob|dick|anal|slut|whore|hooker|babe|jav|xvideo|xnxx|xhamster|hardcore|strip|kink|hookup|cum|orgasm|horny|playboy|brazzers|onlyfans|chaturbate|bongacams|livejasmin|cam|exoclick|exosrv|trafficjunky|juicyads|trafficstars|plugrush|tsyndicate|adxxx|ero-?adv|1girl|1guy|1man|1priest|bitch|ejacul")]
+    private static partial Regex AdultNameRegex();
+
+    /// <summary>True, wenn der Domainname schon nach Erwachsenen-Inhalt klingt.</summary>
+    public static bool LooksAdult(string domain) => AdultNameRegex().IsMatch(domain);
+
+    /// <summary>
+    /// Führt die Listen zusammen. Einträge aus nicht vertrauenswürdigen Listen fallen weg, wenn sie in der
+    /// allgemeinen Werbe-/Tracking-Liste stehen und der Name nicht nach Porno klingt.
+    /// </summary>
+    public static HashSet<string> Combine(IEnumerable<(bool Trusted, ISet<string> Domains)> lists, ISet<string>? adDomains)
+    {
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (trusted, domains) in lists)
+        {
+            foreach (var d in domains)
+            {
+                if (trusted || adDomains is null || !adDomains.Contains(d) || LooksAdult(d)) result.Add(d);
+            }
+        }
+        return result;
+    }
 
     /// <summary>Tor, Zensur-Umgehung, Web-Proxys und DNS-over-HTTPS-Server.</summary>
     public static readonly string[] BypassDomains =
@@ -94,9 +128,22 @@ public static partial class Blocklist
         "plista.com", "ligatus.com", "stroeerdigitalmedia.de",
     };
 
-    /// <summary>True, wenn die Domain zu einem Netzwerk aus <see cref="NeverBlock"/> gehört.</summary>
+    /// <summary>
+    /// Große Dienste, deren Werbe- und Telemetrie-Server Windows und Browser von selbst aufrufen
+    /// (z. B. c.msn.com beim Start von Edge). Dort liegen keine Pornoseiten, also nie sperren.
+    /// Absichtlich nicht dabei: bing.net (explicit.bing.net liefert die Erwachsenen-Bildersuche).
+    /// </summary>
+    public static readonly string[] MainstreamServices =
+    {
+        "msn.com", "live.com", "microsoft.com", "microsoftonline.com", "office.com", "office.net", "windows.com",
+        "windows.net", "windowsupdate.com", "bing.com", "skype.com", "xbox.com", "msftconnecttest.com",
+        "apple.com", "icloud.com", "google.com", "googleapis.com", "gstatic.com", "yahoo.com",
+        "mozilla.org", "mozilla.net", "adobe.com", "amazon.com", "amazon.de",
+    };
+
+    /// <summary>True, wenn die Domain zu <see cref="NeverBlock"/> oder <see cref="MainstreamServices"/> gehört.</summary>
     public static bool IsNeverBlocked(string domain) =>
-        NeverBlock.Any(n => domain == n || domain.EndsWith("." + n, StringComparison.Ordinal));
+        NeverBlock.Concat(MainstreamServices).Any(n => domain == n || domain.EndsWith("." + n, StringComparison.Ordinal));
 
     /// <summary>Kombiniert heruntergeladene Listen, Umgehungs-Domains und www-Varianten, ohne Freigaben.</summary>
     public static HashSet<string> Build(IEnumerable<IEnumerable<string>> lists, IEnumerable<string> allowlist)
