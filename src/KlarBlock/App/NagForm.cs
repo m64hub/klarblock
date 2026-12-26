@@ -5,6 +5,7 @@ namespace KlarBlock.App;
 /// <summary>
 /// Vollbild-Popup bei jedem Versuch. Verschwindet erst nach dem Countdown
 /// und wenn ein eigener Grund Wort für Wort abgetippt wurde.
+/// Ist die Domain keine eindeutige Pornoseite (z. B. ein Werbe-Server), kann sie direkt freigegeben werden.
 /// </summary>
 internal sealed class NagForm : Form
 {
@@ -52,6 +53,12 @@ internal sealed class NagForm : Form
         _button.Enabled = false;
         col.Controls.Add(_button);
 
+        if (e.AllowableDomain is { } domain)
+        {
+            col.Controls.Add(Ui.Label("Kam das von einem Werbebanner auf einer normalen Seite?", 12, color: Ui.Muted));
+            col.Controls.Add(Ui.Button($"Das war nur Werbung: {domain} freigeben", (_, _) => AllowAd(domain)));
+        }
+
         var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Ui.Bg };
         scroll.Controls.Add(col);
         Controls.Add(scroll);
@@ -79,6 +86,20 @@ internal sealed class NagForm : Form
     private void TryClose()
     {
         if (_remaining > 0 || !Rules.TypedMatches(_target, _input.Text)) return;
+        _allowClose = true;
+        Close();
+    }
+
+    private void AllowAd(string domain)
+    {
+        var answer = MessageBox.Show(this,
+            $"{domain} wird sofort freigegeben und nicht mehr gesperrt.\n\n" +
+            "Mach das nur, wenn es wirklich Werbung war und du keine Pornoseite öffnen wolltest. " +
+            "Die Freigabe wird protokolliert und lässt sich im Statusfenster zurücknehmen.",
+            "Werbung freigeben", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+        if (answer != DialogResult.Yes) return;
+        var r = ServiceClient.Send(new Request { Command = Command.AllowDomain, Domain = domain });
+        if (!r.Ok) { Ui.Error(this, r.Error ?? "Fehler"); return; }
         _allowClose = true;
         Close();
     }

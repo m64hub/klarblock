@@ -88,54 +88,24 @@ public class RulesTests
 {
     private static readonly DateTimeOffset Wednesday = new(2026, 12, 2, 20, 0, 0, TimeSpan.FromHours(1));
 
-    private static State Ready() => new() { SetupDone = true, Reasons = { "a", "b", "c" }, WeeklyPauseMinutes = 60 };
+    private static State Ready() => new() { SetupDone = true, Reasons = { "a", "b", "c" } };
 
     [Fact]
     public void WeekStartsMonday() =>
         Assert.Equal(new DateTimeOffset(2026, 11, 30, 0, 0, 0, TimeSpan.FromHours(1)), Rules.WeekStart(Wednesday));
 
     [Fact]
-    public void PauseStartsAfterDelayAndUsesQuota()
-    {
-        var s = Ready();
-        var p = Rules.RequestPause(s, 30, Wednesday);
-        Assert.False(Rules.IsPaused(s, Wednesday.AddMinutes(5)));
-        Assert.True(Rules.IsPaused(s, Wednesday.AddMinutes(11)));
-        Assert.False(Rules.IsPaused(s, p.PlannedEnd));
-        Assert.Equal(30, Rules.RemainingPauseMinutes(s, Wednesday.AddHours(2)));
-        Assert.Throws<RuleException>(() => Rules.RequestPause(s, 60, Wednesday.AddHours(2)));
-        Rules.RequestPause(s, 30, Wednesday.AddHours(2));
-        Assert.Contains("aufgebraucht", Rules.CheckPauseRequest(s, 15, Wednesday.AddHours(4)));
-        // Neue Woche, neues Kontingent
-        Assert.Null(Rules.CheckPauseRequest(s, 60, Wednesday.AddDays(5)));
-    }
-
-    [Fact]
-    public void CancelledPauseOnlyCountsElapsedTime()
-    {
-        var s = Ready();
-        Rules.RequestPause(s, 60, Wednesday);
-        Rules.CancelPause(s, Wednesday.AddMinutes(5)); // noch in der Wartezeit
-        Assert.Equal(60, Rules.RemainingPauseMinutes(s, Wednesday.AddMinutes(6)));
-        Rules.RequestPause(s, 30, Wednesday.AddMinutes(6));
-        Rules.CancelPause(s, Wednesday.AddMinutes(26)); // 10 Minuten gelaufen
-        Assert.Equal(50, Rules.RemainingPauseMinutes(s, Wednesday.AddMinutes(30)));
-    }
-
-    [Fact]
     public void StricterSettingsApplyNowLooserAfterCooldown()
     {
         var s = Ready();
         s.CooldownMinutes = 24 * 60;
-        Assert.True(Rules.RequestSettingChange(s, ChangeKind.WeeklyPauseMinutes, 30, Wednesday));
-        Assert.Equal(30, s.WeeklyPauseMinutes);
-        Assert.False(Rules.RequestSettingChange(s, ChangeKind.WeeklyPauseMinutes, 120, Wednesday));
-        Assert.Equal(30, s.WeeklyPauseMinutes);
+        Assert.False(Rules.RequestSettingChange(s, ChangeKind.CooldownMinutes, 60, Wednesday));
+        Assert.Equal(24 * 60, s.CooldownMinutes);
         Rules.ApplyDueChanges(s, Wednesday.AddHours(23), out var a1);
         Assert.False(a1);
         Rules.ApplyDueChanges(s, Wednesday.AddHours(24), out var a2);
         Assert.True(a2);
-        Assert.Equal(120, s.WeeklyPauseMinutes);
+        Assert.Equal(60, s.CooldownMinutes);
         Assert.False(Rules.RequestSettingChange(s, ChangeKind.CooldownMinutes, 10, Wednesday));
         Assert.Throws<RuleException>(() => Rules.RequestSettingChange(s, ChangeKind.CooldownMinutes, 5, Wednesday));
         Assert.True(Rules.RequestSettingChange(s, ChangeKind.CooldownMinutes, 48 * 60, Wednesday));
@@ -143,14 +113,19 @@ public class RulesTests
     }
 
     [Fact]
-    public void AllowDomainWaitsAndRejectsBypassSites()
+    public void OldStateWithPauseLoadsWithoutPause()
     {
-        var s = Ready();
-        Rules.RequestAllowDomain(s, "https://www.Harmlos-Blog.de/artikel", Wednesday);
-        Assert.Equal("harmlos-blog.de", s.PendingChanges.Single().Value);
-        Assert.Throws<RuleException>(() => Rules.RequestAllowDomain(s, "torproject.org", Wednesday));
-        Assert.True(Rules.ApplyDueChanges(s, Wednesday.AddHours(25), out _));
-        Assert.Contains("harmlos-blog.de", s.Allowlist);
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        File.WriteAllText(path, """
+            {"version":2,"setupDone":true,"reasons":["a","b","c"],"cooldownMinutes":60,"weeklyPauseMinutes":120,
+             "pauses":[{"requestedAt":"2026-12-02T20:00:00+01:00","startsAt":"2026-12-02T20:10:00+01:00","minutes":60}],
+             "pendingChanges":[{"kind":0,"value":"300"},{"kind":1,"value":"120"}]}
+            """);
+        var s = State.Load(path);
+        File.Delete(path);
+        Assert.True(s.SetupDone);
+        Assert.Equal(60, s.CooldownMinutes);
+        Assert.Equal(ChangeKind.CooldownMinutes, s.PendingChanges.Single().Kind);
     }
 
     [Fact]
@@ -161,8 +136,8 @@ public class RulesTests
         Rules.RequestUninstall(s, Wednesday);
         Assert.False(Rules.CanConfirmUninstall(s, Wednesday.AddMinutes(9)));
         Assert.True(Rules.CanConfirmUninstall(s, Wednesday.AddMinutes(10)));
-        Assert.Null(Rules.CheckSetup(new[] { "Grund eins hier", "Grund zwei hier", "Grund drei hier" }, 10, 60));
-        Assert.NotNull(Rules.CheckSetup(new[] { "Grund eins hier", "Grund zwei hier", "Grund drei hier" }, 5, 60));
+        Assert.Null(Rules.CheckSetup(new[] { "Grund eins hier", "Grund zwei hier", "Grund drei hier" }, 10));
+        Assert.NotNull(Rules.CheckSetup(new[] { "Grund eins hier", "Grund zwei hier", "Grund drei hier" }, 5));
     }
 
     [Fact]
@@ -209,7 +184,7 @@ public class EngineTests : IDisposable
     private static Request SetupRequest() => new()
     {
         Command = Command.Setup, Reasons = new() { "Ich will frei sein.", "Ich will Energie haben.", "Ich will ehrlich sein." },
-        CooldownMinutes = 24 * 60, WeeklyPauseMinutes = 60,
+        CooldownMinutes = 24 * 60,
     };
 
     [Fact]
@@ -237,17 +212,6 @@ public class EngineTests : IDisposable
         _p.Running.Add((42, "tor"));
         e.Tick();
         Assert.Contains(42, _p.Killed);
-
-        // Pause: Formular nötig, Sperre erst nach 10 Minuten weg, danach wieder da
-        Assert.False(e.Handle(new Request { Command = Command.RequestPause, Minutes = 15 }).Ok);
-        Assert.True(e.Handle(new Request { Command = Command.RequestPause, Minutes = 15, Answers = Answers }).Ok);
-        _now = _now.AddMinutes(11); e.Tick();
-        Assert.False(HostsFile.HasAnyBlock(_p.Hosts));
-        Assert.False(e.OnConnection("www.pornsite-example.com"));
-        var hitsBefore = hits.Count;
-        _now = _now.AddMinutes(15); e.Tick();
-        Assert.True(HostsFile.HasAnyBlock(_p.Hosts));
-        Assert.Equal(hitsBefore, hits.Count); // Ende der Pause ist kein Versuch
 
         // Deinstallation erst nach Wartezeit
         Assert.True(e.Handle(new Request { Command = Command.RequestUninstall, Answers = Answers }).Ok);
@@ -305,18 +269,43 @@ public class EngineTests : IDisposable
     }
 
     [Fact]
-    public void AllowlistTakesEffectAfterCooldown()
+    public void AdDomainsCanBeAllowedButPornSitesCannot()
+    {
+        var e = NewEngine();
+        BlockedEvent? last = null;
+        e.Blocked += b => last = b;
+        e.Handle(SetupRequest());
+
+        // Eindeutige Pornoseite (reine Porno-Liste): kein Freigabe-Knopf, Freigabe abgelehnt
+        Assert.True(e.OnConnection("pornsite-example.com"));
+        Assert.Null(last!.AllowableDomain);
+        Assert.False(e.Handle(new Request { Command = Command.AllowDomain, Domain = "pornsite-example.com" }).Ok);
+        // Name klingt nach Porno, auch wenn er nur in der gemischten Liste steht
+        Assert.False(e.Handle(new Request { Command = Command.AllowDomain, Domain = "hot-sexcams.example" }).Ok);
+        // Nicht gesperrt
+        Assert.False(e.Handle(new Request { Command = Command.AllowDomain, Domain = "wikipedia.org" }).Ok);
+
+        // Werbe-Domain aus der gemischten Liste: Unterdomain wird über den Listeneintrag freigegeben, sofort
+        Assert.True(e.OnConnection("cdn.werbung-example.net"));
+        Assert.Equal("werbung-example.net", last!.AllowableDomain);
+        var r = e.Handle(new Request { Command = Command.AllowDomain, Domain = "cdn.werbung-example.net" });
+        Assert.True(r.Ok, r.Error);
+        Assert.False(e.OnConnection("cdn.werbung-example.net"));
+        Assert.DoesNotContain("werbung-example.net", _p.Hosts);
+        Assert.True(e.OnConnection("pornsite-example.com"));
+
+        // Wieder sperren geht sofort
+        e.Handle(new Request { Command = Command.RemoveAllowDomain, Domain = "werbung-example.net" });
+        Assert.True(e.OnConnection("cdn.werbung-example.net"));
+    }
+
+    [Fact]
+    public void OldAllowlistEntriesForPornSitesAreIgnored()
     {
         var e = NewEngine();
         e.Handle(SetupRequest());
-        Assert.True(e.OnConnection("pornsite-example.com"));
-        Assert.True(e.Handle(new Request { Command = Command.RequestAllowDomain, Domain = "pornsite-example.com", Answers = Answers }).Ok);
-        e.Tick();
-        Assert.True(e.OnConnection("pornsite-example.com"));
-        _now = _now.AddHours(25); e.Tick();
-        Assert.False(e.OnConnection("pornsite-example.com"));
-        Assert.DoesNotContain(" pornsite-example.com ", _p.Hosts.Replace("\r\n", " "));
-        e.Handle(new Request { Command = Command.RemoveAllowDomain, Domain = "pornsite-example.com" });
+        e.State.Allowlist.Add("pornsite-example.com");   // z. B. aus Version 2.0 mit Wartezeit freigegeben
+        e.Handle(new Request { Command = Command.RemoveAllowDomain, Domain = "gibt-es-nicht.example" });
         Assert.True(e.OnConnection("pornsite-example.com"));
     }
 
@@ -337,8 +326,12 @@ public class EngineTests : IDisposable
         public IEnumerable<string> OperaPreferenceFiles() => Files.Keys.ToList();
         public string? ReadFile(string path) => Files.TryGetValue(path, out var t) ? t : null;
         public void WriteFile(string path, string text) => Files[path] = text;
-        public string? ReadBundledList(string fileName) =>
-            fileName == "stevenblack-porn.txt" ? "0.0.0.0 pornsite-example.com\n0.0.0.0 other-example.net\n" : null;
+        public string? ReadBundledList(string fileName) => fileName switch
+        {
+            "stevenblack-porn.txt" => "0.0.0.0 pornsite-example.com\n0.0.0.0 other-example.net\n",
+            "anti-porn-hosts.txt" => "0.0.0.0 werbung-example.net\n0.0.0.0 hot-sexcams.example\n0.0.0.0 pornsite-example.com\n",
+            _ => null,
+        };
     }
 
     [Fact]

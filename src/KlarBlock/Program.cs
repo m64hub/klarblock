@@ -12,7 +12,7 @@ internal static class Program
     /// Eine einzige .exe mit drei Rollen:
     ///   --service   Windows-Dienst (läuft als SYSTEM, setzt die Sperre durch)
     ///   --cleanup   vom Deinstaller aufgerufen: Hosts-Einträge und Richtlinien entfernen
-    ///   (ohne)      Tray-App des Benutzers: Einrichtung, Nerv-Popup, Pause, Deinstallation
+    ///   (ohne)      Tray-App des Benutzers: Einrichtung, Nerv-Popup, Werbe-Freigaben, Deinstallation
     /// </summary>
     [STAThread]
     private static int Main(string[] args)

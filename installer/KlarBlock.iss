@@ -2,7 +2,7 @@
 ; Wird von GitHub Actions gebaut: iscc /DAppVersion=2.0.0 installer\KlarBlock.iss
 
 #ifndef AppVersion
-  #define AppVersion "2.0.0"
+  #define AppVersion "2.1.0"
 #endif
 #define AppName "KlarBlock"
 #define ServiceName "KlarBlock"

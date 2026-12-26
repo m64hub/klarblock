@@ -2,13 +2,12 @@ using KlarBlock.Core;
 
 namespace KlarBlock.App;
 
-/// <summary>Einrichtung nach der Installation: Gründe, Brief, Wartezeit, Pausen-Kontingent.</summary>
+/// <summary>Einrichtung nach der Installation: Gründe, Brief, Wartezeit.</summary>
 internal sealed class SetupForm : Form
 {
     private readonly TextBox _reasons;
     private readonly TextBox _letter;
     private readonly ComboBox _cooldown;
-    private readonly NumericUpDown _quota;
 
     public SetupForm()
     {
@@ -34,15 +33,12 @@ internal sealed class SetupForm : Form
         _letter.AcceptsReturn = true;
         col.Controls.Add(_letter);
 
-        col.Controls.Add(Ui.Label("Wartezeit für Deinstallation, Freigaben und Lockerungen", style: FontStyle.Bold));
+        col.Controls.Add(Ui.Label("Wartezeit für Deinstallation und Lockerungen", style: FontStyle.Bold));
         _cooldown = Ui.CooldownPicker(Rules.DefaultCooldownMinutes);
         col.Controls.Add(_cooldown);
 
-        col.Controls.Add(Ui.Label("Pausen-Kontingent pro Woche (Minuten, 0 = keine Pausen)", style: FontStyle.Bold));
-        _quota = new NumericUpDown { Minimum = 0, Maximum = Rules.MaxWeeklyPauseMinutes, Increment = 15, Value = Rules.DefaultWeeklyPauseMinutes, Width = 90 };
-        col.Controls.Add(_quota);
         col.Controls.Add(Ui.Label(
-            "Strenger stellen geht später jederzeit sofort. Lockerer stellen geht nur mit Formular und Wartezeit.",
+            "Eine längere Wartezeit gilt sofort. Eine kürzere nur mit Formular und nach der alten Wartezeit.",
             9.5f, color: Ui.Muted));
 
         col.Controls.Add(Ui.Button("Blocker aktivieren", (_, _) => Activate_(), primary: true));
@@ -52,13 +48,13 @@ internal sealed class SetupForm : Form
     private void Activate_()
     {
         var reasons = _reasons.Lines.Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
-        var error = Rules.CheckSetup(reasons, Ui.Minutes(_cooldown), (int)_quota.Value);
+        var error = Rules.CheckSetup(reasons, Ui.Minutes(_cooldown));
         if (error is not null) { Ui.Error(this, error); return; }
 
         var r = ServiceClient.Send(new Request
         {
             Command = Command.Setup, Reasons = reasons, Letter = _letter.Text.Trim(),
-            CooldownMinutes = Ui.Minutes(_cooldown), WeeklyPauseMinutes = (int)_quota.Value,
+            CooldownMinutes = Ui.Minutes(_cooldown),
         });
         if (!r.Ok) { Ui.Error(this, r.Error ?? "Fehler"); return; }
         Ui.Info(this, "KlarBlock ist aktiv. Du schaffst das.\n\nDas Schild-Symbol unten rechts in der Taskleiste öffnet den Status.");

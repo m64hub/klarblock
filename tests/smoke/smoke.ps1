@@ -1,5 +1,5 @@
 # Rauchtest auf einem echten Windows (GitHub Actions): installieren, einrichten,
-# Sperre und Popup-Erkennung pruefen, Deinstallationssperre pruefen, Notfall-Entfernung.
+# Sperre und Popup-Erkennung pruefen, Deinstallationssperre pruefen, Deinstallation.
 $ErrorActionPreference = 'Stop'
 function Check($ok, $msg) { if ($ok) { Write-Host "OK   $msg" } else { Write-Host "FAIL $msg"; $script:failed = $true } }
 function Send($obj) {
@@ -26,7 +26,7 @@ Check (-not (Select-String -Path $hosts -Pattern 'KlarBlock BEGIN' -Quiet)) 'Vor
 Check ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{7B3E2C1A-6F4D-4B8E-9C2A-5D1E8F0A9B47}_is1' -ErrorAction SilentlyContinue) -ne $null) 'Eintrag unter Apps vorhanden'
 
 # 2. Einrichten
-$resp = Send @{ command = 'Setup'; reasons = @('Ich will frei sein.', 'Ich will Energie haben.', 'Ich will ehrlich sein.'); cooldownMinutes = 10; weeklyPauseMinutes = 60 }
+$resp = Send @{ command = 'Setup'; reasons = @('Ich will frei sein.', 'Ich will Energie haben.', 'Ich will ehrlich sein.'); cooldownMinutes = 10 }
 Check $resp.ok "Einrichtung ueber Pipe ($($resp.error))"
 Start-Sleep 3
 Check (Select-String -Path $hosts -Pattern 'KlarBlock BEGIN' -Quiet) 'Sperre in der Hosts-Datei'
@@ -80,13 +80,9 @@ Start-Sleep 4
 Check (-not $op2.HasExited) 'Opera ohne VPN laeuft normal'
 $op2 | Stop-Process -Force -ErrorAction SilentlyContinue
 
-# 6. Pause braucht Formular
-$resp = Send @{ command = 'RequestPause'; minutes = 15 }
-Check (-not $resp.ok) 'Pause ohne Formular abgelehnt'
-$resp = Send @{ command = 'RequestPause'; minutes = 15; answers = @{ warum = 'Ein ausfuehrlicher Grund fuer den Test' } }
-Check ($resp.ok) 'Pause mit Formular angefordert'
-Check (Select-String -Path $hosts -Pattern 'KlarBlock BEGIN' -Quiet) 'Sperre bleibt waehrend der 10 Minuten Wartezeit'
-Send @{ command = 'CancelPause' } | Out-Null
+# 6. Freigaben: eindeutige Pornoseite abgelehnt
+$resp = Send @{ command = 'AllowDomain'; domain = 'pornhub.com' }
+Check (-not $resp.ok) 'Pornoseite laesst sich nicht freigeben'
 
 # 7. Deinstallieren ohne Anfrage wird verweigert
 $unins = "${env:ProgramFiles}\KlarBlock\unins000.exe"

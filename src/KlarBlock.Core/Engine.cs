@@ -20,7 +20,7 @@ public interface IPlatform
 
 /// <summary>
 /// Die ganze Logik des Dienstes ohne Windows-Abhängigkeiten: Anfragen der App beantworten,
-/// Sperre durchsetzen, Pausen ein- und ausschalten, Aufrufe zählen.
+/// Sperre durchsetzen, Werbe-Domains freigeben, Aufrufe zählen.
 /// </summary>
 public sealed class Engine
 {
@@ -28,10 +28,13 @@ public sealed class Engine
     private readonly Func<DateTimeOffset> _clock;
     private readonly string _statePath;
     private readonly string _listPath;
+    private readonly string _trustedPath;
     private readonly AttemptLog _attempts;
     private readonly object _lock = new();
 
     private HashSet<string> _domains = new(StringComparer.Ordinal);
+    /// <summary>Einträge aus den reinen Porno-Listen: diese Seiten lassen sich nie freigeben.</summary>
+    private HashSet<string> _trusted = new(StringComparer.Ordinal);
     private string _block = "";
     private DateTimeOffset _lastPolicyCheck = DateTimeOffset.MinValue;
 
@@ -45,6 +48,7 @@ public sealed class Engine
         _statePath = Path.Combine(dataDir, "state.json");
         // Neuer Dateiname, damit alte, ungefilterte Listen (mit Werbe-Domains) nicht weiter benutzt werden.
         _listPath = Path.Combine(dataDir, "blocklist-v2.txt");
+        _trustedPath = Path.Combine(dataDir, "blocklist-porn.txt");
         try { File.Delete(Path.Combine(dataDir, "blocklist.txt")); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         _attempts = new AttemptLog(Path.Combine(dataDir, "versuche.log"));
         State = State.Load(_statePath);
@@ -59,29 +63,47 @@ public sealed class Engine
 
     // ------------------------------------------------------------------ Blocklisten
 
+    private HashSet<string> _raw = new(StringComparer.Ordinal);
+
     private void LoadDomains()
     {
-        HashSet<string> raw;
-        if (File.Exists(_listPath)) raw = File.ReadAllLines(_listPath).Where(l => l.Length > 0).ToHashSet(StringComparer.Ordinal);
-        else raw = LoadBundled();
-        SetDomains(raw);
+        if (File.Exists(_listPath) && File.Exists(_trustedPath))
+        {
+            _raw = ReadLines(_listPath);
+            _trusted = ReadLines(_trustedPath);
+        }
+        else
+        {
+            LoadBundled();
+        }
+        SetDomains();
     }
 
-    private HashSet<string> LoadBundled()
+    private static HashSet<string> ReadLines(string path) =>
+        File.ReadAllLines(path).Where(l => l.Length > 0).ToHashSet(StringComparer.Ordinal);
+
+    private void LoadBundled()
     {
         var lists = new List<(bool, ISet<string>)>();
+        _trusted = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (_, _, file, trusted) in Blocklist.Sources)
         {
             var text = _platform.ReadBundledList(file);
-            if (text is not null) lists.Add((trusted, Blocklist.Parse(text)));
+            if (text is null) continue;
+            var parsed = Blocklist.Parse(text);
+            lists.Add((trusted, parsed));
+            if (trusted) _trusted.UnionWith(parsed);
         }
         var ads = _platform.ReadBundledList(Blocklist.AdReference.FileName);
-        return Blocklist.Combine(lists, ads is null ? null : Blocklist.Parse(ads));
+        _raw = Blocklist.Combine(lists, ads is null ? null : Blocklist.Parse(ads));
     }
 
-    private void SetDomains(HashSet<string> raw)
+    /// <summary>Freigaben gelten nur für Seiten, die keine eindeutigen Pornoseiten sind.</summary>
+    private IEnumerable<string> EffectiveAllowlist => State.Allowlist.Where(d => !Blocklist.IsDefinitelyPorn(d, _trusted));
+
+    private void SetDomains()
     {
-        _domains = Blocklist.Build(new[] { raw }, State.Allowlist);
+        _domains = Blocklist.Build(new[] { _raw }, EffectiveAllowlist);
         _block = HostsFile.RenderBlock(_domains);
     }
 
@@ -89,13 +111,17 @@ public sealed class Engine
     public async Task<int> UpdateListsAsync()
     {
         var lists = new List<(bool, ISet<string>)>();
+        var trustedSet = new HashSet<string>(StringComparer.Ordinal);
         var anyDownloaded = false;
         foreach (var (_, url, file, trusted) in Blocklist.Sources)
         {
             var text = await _platform.DownloadAsync(url) ?? _platform.ReadBundledList(file);
             if (text is null) continue;
             var parsed = Blocklist.Parse(text);
-            if (parsed.Count > 1000) { lists.Add((trusted, parsed)); anyDownloaded = true; }
+            if (parsed.Count <= 1000) continue;
+            lists.Add((trusted, parsed));
+            if (trusted) trustedSet.UnionWith(parsed);
+            anyDownloaded = true;
         }
         if (!anyDownloaded) return _domains.Count;
         var adText = await _platform.DownloadAsync(Blocklist.AdReference.Url) ?? _platform.ReadBundledList(Blocklist.AdReference.FileName);
@@ -106,9 +132,12 @@ public sealed class Engine
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_listPath)!);
             File.WriteAllLines(_listPath, raw.OrderBy(d => d, StringComparer.Ordinal));
+            File.WriteAllLines(_trustedPath, trustedSet.OrderBy(d => d, StringComparer.Ordinal));
             State.ListsUpdatedAt = Now;
             Save();
-            SetDomains(raw);
+            _raw = raw;
+            _trusted = trustedSet;
+            SetDomains();
             Enforce(force: true);
             return _domains.Count;
         }
@@ -128,7 +157,7 @@ public sealed class Engine
             var listChanged = Rules.ApplyDueChanges(State, Now, out var applied);
             if (applied)
             {
-                if (listChanged) SetDomains(new HashSet<string>(_domains, StringComparer.Ordinal));
+                if (listChanged) SetDomains();
                 Save();
             }
             Enforce(force: listChanged);
@@ -139,8 +168,7 @@ public sealed class Engine
     private void Enforce(bool force)
     {
         var hosts = _platform.ReadHosts();
-        var paused = Rules.IsPaused(State, Now);
-        if (!Active || paused)
+        if (!Active)
         {
             if (HostsFile.HasAnyBlock(hosts))
             {
@@ -181,7 +209,7 @@ public sealed class Engine
             _platform.Kill(pid);
             Hit(name + ".exe");
         }
-        if (!Rules.IsPaused(State, Now)) CheckOperaVpn(processes);
+        CheckOperaVpn(processes);
     }
 
     /// <summary>
@@ -219,16 +247,45 @@ public sealed class Engine
     /// <summary>Ein Aufruf ist am Listener angekommen. True, wenn er gesperrt war.</summary>
     public bool OnConnection(string? host)
     {
-        if (host is null || !Active || Rules.IsPaused(State, Now)) return false;
-        if (!Blocklist.IsBlocked(host, _domains)) return false;
-        Hit(host);
+        if (host is null || !Active) return false;
+        var entry = Blocklist.FindEntry(host, _domains);
+        if (entry is null) return false;
+        Hit(host, CanAllow(host, entry) ? entry : null);
         return true;
     }
 
-    private void Hit(string what)
+    private void Hit(string what, string? allowable = null)
     {
         _attempts.Add(Now, what);
-        Blocked?.Invoke(new BlockedEvent { What = what, At = Now, AttemptsToday = _attempts.CountSince(Now.Date) });
+        Blocked?.Invoke(new BlockedEvent
+        {
+            What = what, At = Now, AttemptsToday = _attempts.CountSince(Now.Date), AllowableDomain = allowable,
+        });
+    }
+
+    /// <summary>Freigeben darf man alles außer eindeutigen Pornoseiten und Umgehungs-Seiten.</summary>
+    private bool CanAllow(string host, string entry) =>
+        !Blocklist.IsDefinitelyPorn(host, _trusted) && !Blocklist.IsDefinitelyPorn(entry, _trusted) &&
+        !Blocklist.BypassDomains.Contains(entry) && !Blocklist.BypassDomains.Contains(host);
+
+    /// <summary>Gibt eine Werbe-Domain sofort frei. Wirft bei eindeutigen Pornoseiten.</summary>
+    private string AllowDomain(string input)
+    {
+        var host = Blocklist.NormalizeDomain(input) ?? throw new RuleException("Das ist keine gültige Domain.");
+        var entry = Blocklist.FindEntry(host, _domains)
+                    ?? throw new RuleException($"{host} ist gar nicht gesperrt.");
+        if (Blocklist.BypassDomains.Contains(entry) || Blocklist.BypassDomains.Contains(host))
+            throw new RuleException("Umgehungs-Seiten können nicht freigegeben werden.");
+        if (Blocklist.IsDefinitelyPorn(host, _trusted) || Blocklist.IsDefinitelyPorn(entry, _trusted))
+            throw new RuleException($"{host} steht auf einer reinen Porno-Liste oder ist eindeutig eine Pornoseite. Sie kann nicht freigegeben werden.");
+        // Gesperrt ist der Listeneintrag (evtl. eine übergeordnete Domain). Ohne "www.", das kommt automatisch dazu.
+        var allow = entry.StartsWith("www.") ? entry[4..] : entry;
+        if (!State.Allowlist.Contains(allow)) State.Allowlist.Add(allow);
+        State.Journal.Add(new JournalEntry { At = Now, Kind = "Freigegeben: " + allow, Answers = new() { ["aufgerufen"] = host } });
+        Save();
+        SetDomains();
+        Enforce(force: true);
+        return allow;
     }
 
     // ------------------------------------------------------------------ Anfragen der App
@@ -262,34 +319,18 @@ public sealed class Engine
                 if (State.SetupDone && !State.UninstallConfirmed) throw new RuleException("KlarBlock ist schon eingerichtet.");
                 var reasons = (r.Reasons ?? new()).Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
                 var cooldown = r.CooldownMinutes ?? Rules.DefaultCooldownMinutes;
-                var quota = r.WeeklyPauseMinutes ?? Rules.DefaultWeeklyPauseMinutes;
-                var error = Rules.CheckSetup(reasons, cooldown, quota);
+                var error = Rules.CheckSetup(reasons, cooldown);
                 if (error is not null) throw new RuleException(error);
                 State = new State
                 {
                     SetupDone = true, Reasons = reasons, Letter = (r.Letter ?? "").Trim(), InstalledAt = now,
-                    CooldownMinutes = cooldown, WeeklyPauseMinutes = quota, ListsUpdatedAt = State.ListsUpdatedAt,
+                    CooldownMinutes = cooldown, ListsUpdatedAt = State.ListsUpdatedAt,
                 };
                 Save();
-                SetDomains(new HashSet<string>(_domains, StringComparer.Ordinal));
+                SetDomains();
                 Enforce(force: true);
                 return "KlarBlock ist aktiv.";
             }
-
-            case Command.RequestPause:
-            {
-                RequireAnswers(r);
-                var p = Rules.RequestPause(State, r.Minutes ?? 0, now);
-                Journal("Pause angefordert", r.Answers!);
-                Save();
-                return $"Pause beginnt um {p.StartsAt:HH:mm} Uhr und dauert {p.Minutes} Minuten.";
-            }
-
-            case Command.CancelPause:
-                if (!Rules.CancelPause(State, now)) throw new RuleException("Es gibt keine Pause.");
-                Save();
-                Enforce(force: true);
-                return "Pause beendet. Stark!";
 
             case Command.RequestUninstall:
                 RequireAnswers(r);
@@ -315,7 +356,8 @@ public sealed class Engine
             case Command.ChangeSetting:
             {
                 if (r.Kind is null || r.Value is null) throw new RuleException("Ungültige Anfrage.");
-                var stricter = r.Kind == ChangeKind.WeeklyPauseMinutes ? r.Value <= State.WeeklyPauseMinutes : r.Value >= State.CooldownMinutes;
+                if (r.Kind != ChangeKind.CooldownMinutes) throw new RuleException("Ungültige Anfrage.");
+                var stricter = r.Value >= State.CooldownMinutes;
                 if (!stricter) RequireAnswers(r);
                 var immediate = Rules.RequestSettingChange(State, r.Kind.Value, r.Value.Value, now);
                 if (!immediate) Journal("Lockerung angefordert", r.Answers!);
@@ -330,19 +372,13 @@ public sealed class Engine
                 Save();
                 return "Zurückgezogen.";
 
-            case Command.RequestAllowDomain:
-            {
-                RequireAnswers(r);
-                var c = Rules.RequestAllowDomain(State, r.Domain ?? "", now);
-                Journal("Freigabe angefordert: " + c.Value, r.Answers!);
-                Save();
-                return $"{c.Value} wird am {c.EffectiveAt:dd.MM. 'um' HH:mm} Uhr freigegeben.";
-            }
+            case Command.AllowDomain:
+                return $"{AllowDomain(r.Domain ?? "")} ist freigegeben.";
 
             case Command.RemoveAllowDomain:
                 Rules.RemoveAllowDomain(State, r.Domain ?? "");
                 Save();
-                LoadDomains();
+                SetDomains();
                 Enforce(force: true);
                 return "Seite ist wieder gesperrt.";
 
@@ -367,7 +403,6 @@ public sealed class Engine
     public StatusInfo Status()
     {
         var now = Now;
-        var pause = Rules.CurrentOrPendingPause(State, now);
         return new StatusInfo
         {
             SetupDone = State.SetupDone,
@@ -378,11 +413,6 @@ public sealed class Engine
             AttemptsToday = _attempts.CountSince(now.Date),
             AttemptsThisWeek = _attempts.CountSince(Rules.WeekStart(now).DateTime),
             CooldownMinutes = State.CooldownMinutes,
-            WeeklyPauseMinutes = State.WeeklyPauseMinutes,
-            RemainingPauseMinutes = Rules.RemainingPauseMinutes(State, now),
-            Paused = Rules.IsPaused(State, now),
-            PauseStartsAt = pause?.StartsAt,
-            PauseEndsAt = pause?.PlannedEnd,
             UninstallRequestedAt = State.UninstallRequestedAt,
             UninstallReadyAt = Rules.UninstallReadyAt(State),
             UninstallConfirmed = State.UninstallConfirmed,
@@ -390,7 +420,7 @@ public sealed class Engine
             Allowlist = State.Allowlist,
             DomainCount = _domains.Count,
             ListsUpdatedAt = State.ListsUpdatedAt,
-            HostsOk = !Active || Rules.IsPaused(State, now) || HostsFile.ContainsBlock(_platform.ReadHosts(), _block),
+            HostsOk = !Active || HostsFile.ContainsBlock(_platform.ReadHosts(), _block),
         };
     }
 

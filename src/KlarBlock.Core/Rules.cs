@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 namespace KlarBlock.Core;
 
 /// <summary>
-/// Regeln für Pausen, Kontingent, Wartezeiten und Deinstallation.
+/// Regeln für Wartezeiten, Freigaben und Deinstallation.
 /// Reine Funktionen mit übergebener Uhrzeit, damit sie testbar sind.
 /// </summary>
 public static class Rules
@@ -14,81 +14,16 @@ public static class Rules
 
     /// <summary>Auswahl für die Wartezeit in der App (Minuten).</summary>
     public static readonly int[] CooldownChoices = { 10, 30, 60, 3 * 60, 6 * 60, 12 * 60, 24 * 60, 48 * 60, 72 * 60, 7 * 24 * 60 };
-    public const int DefaultWeeklyPauseMinutes = 120;
-    public const int MaxWeeklyPauseMinutes = 300;
-    public const int PauseDelayMinutes = 10;
-    public static readonly int[] PauseLengths = { 15, 30, 60 };
     public const int MinReasons = 3;
     public const int MinReasonLength = 8;
     public const int MinAnswerLength = 15;
 
-    // ------------------------------------------------------------------ Woche und Kontingent
-
-    /// <summary>Montag 00:00 der Woche, in der <paramref name="now"/> liegt.</summary>
+    /// <summary>Montag 00:00 der Woche, in der <paramref name="now"/> liegt (für die Versuchs-Statistik).</summary>
     public static DateTimeOffset WeekStart(DateTimeOffset now)
     {
         var daysSinceMonday = ((int)now.DayOfWeek + 6) % 7;
         var d = now.Date.AddDays(-daysSinceMonday);
         return new DateTimeOffset(d, now.Offset);
-    }
-
-    public static int UsedPauseMinutes(State s, DateTimeOffset now)
-    {
-        var start = WeekStart(now);
-        double used = 0;
-        foreach (var p in s.Pauses)
-        {
-            if (p.StartsAt < start) continue;
-            // Geplante Pausen zählen voll; abgebrochene nur, soweit sie schon liefen.
-            var end = p.CancelledAt is null ? p.PlannedEnd : p.EffectiveEnd;
-            used += Math.Max(0, (end - p.StartsAt).TotalMinutes);
-        }
-        return (int)Math.Ceiling(used);
-    }
-
-    public static int RemainingPauseMinutes(State s, DateTimeOffset now) =>
-        Math.Max(0, s.WeeklyPauseMinutes - UsedPauseMinutes(s, now));
-
-    // ------------------------------------------------------------------ Pausen
-
-    public static PauseRecord? CurrentOrPendingPause(State s, DateTimeOffset now) =>
-        s.Pauses.LastOrDefault(p => p.CancelledAt is null && p.PlannedEnd > now);
-
-    public static bool IsPaused(State s, DateTimeOffset now) =>
-        s.Pauses.Any(p => p.StartsAt <= now && now < p.EffectiveEnd);
-
-    /// <summary>Fehlermeldung oder null, wenn die Pause erlaubt ist.</summary>
-    public static string? CheckPauseRequest(State s, int minutes, DateTimeOffset now)
-    {
-        if (!s.SetupDone) return "KlarBlock ist noch nicht eingerichtet.";
-        if (!PauseLengths.Contains(minutes)) return "Diese Pausenlänge gibt es nicht.";
-        if (CurrentOrPendingPause(s, now) is not null) return "Es läuft schon eine Pause oder ist angefordert.";
-        var start = now.AddMinutes(PauseDelayMinutes);
-        // Kontingent der Woche, in der die Pause beginnt
-        var remaining = Math.Max(0, s.WeeklyPauseMinutes - UsedPauseMinutes(s, start));
-        if (minutes > remaining)
-            return remaining == 0
-                ? "Dein Pausen-Kontingent für diese Woche ist aufgebraucht."
-                : $"Du hast diese Woche nur noch {remaining} Minuten Pause übrig.";
-        return null;
-    }
-
-    public static PauseRecord RequestPause(State s, int minutes, DateTimeOffset now)
-    {
-        var error = CheckPauseRequest(s, minutes, now);
-        if (error is not null) throw new RuleException(error);
-        var p = new PauseRecord { RequestedAt = now, StartsAt = now.AddMinutes(PauseDelayMinutes), Minutes = minutes };
-        s.Pauses.Add(p);
-        return p;
-    }
-
-    /// <summary>Bricht eine wartende oder laufende Pause ab. Abbrechen ist immer sofort erlaubt.</summary>
-    public static bool CancelPause(State s, DateTimeOffset now)
-    {
-        var p = CurrentOrPendingPause(s, now);
-        if (p is null) return false;
-        p.CancelledAt = now;
-        return true;
     }
 
     // ------------------------------------------------------------------ Einstellungen mit Wartezeit
@@ -101,12 +36,6 @@ public static class Rules
     {
         switch (kind)
         {
-            case ChangeKind.WeeklyPauseMinutes:
-                if (value < 0 || value > MaxWeeklyPauseMinutes)
-                    throw new RuleException($"Das Kontingent muss zwischen 0 und {MaxWeeklyPauseMinutes} Minuten liegen.");
-                s.PendingChanges.RemoveAll(c => c.Kind == kind);
-                if (value <= s.WeeklyPauseMinutes) { s.WeeklyPauseMinutes = value; return true; }
-                break;
             case ChangeKind.CooldownMinutes:
                 if (value < MinCooldownMinutes || value > MaxCooldownMinutes)
                     throw new RuleException($"Die Wartezeit muss zwischen {FormatDuration(MinCooldownMinutes)} und {FormatDuration(MaxCooldownMinutes)} liegen.");
@@ -121,24 +50,6 @@ public static class Rules
             Kind = kind, Value = value.ToString(), RequestedAt = now, EffectiveAt = now.AddMinutes(s.CooldownMinutes),
         });
         return false;
-    }
-
-    /// <summary>Eine Seite freigeben: wirkt erst nach der Wartezeit.</summary>
-    public static PendingChange RequestAllowDomain(State s, string input, DateTimeOffset now)
-    {
-        var domain = Blocklist.NormalizeDomain(input) ?? throw new RuleException("Das ist keine gültige Domain.");
-        if (domain.StartsWith("www.")) domain = domain[4..];
-        if (Blocklist.BypassDomains.Contains(domain) || Blocklist.BypassDomains.Contains("www." + domain))
-            throw new RuleException("Umgehungs-Seiten können nicht freigegeben werden.");
-        if (s.Allowlist.Contains(domain)) throw new RuleException("Diese Seite ist schon freigegeben.");
-        if (s.PendingChanges.Any(c => c.Kind == ChangeKind.AllowDomain && c.Value == domain))
-            throw new RuleException("Diese Freigabe ist schon angefordert.");
-        var change = new PendingChange
-        {
-            Kind = ChangeKind.AllowDomain, Value = domain, RequestedAt = now, EffectiveAt = now.AddMinutes(s.CooldownMinutes),
-        };
-        s.PendingChanges.Add(change);
-        return change;
     }
 
     /// <summary>Freigabe zurücknehmen (strenger) gilt sofort.</summary>
@@ -157,9 +68,8 @@ public static class Rules
         {
             switch (c.Kind)
             {
-                case ChangeKind.WeeklyPauseMinutes: s.WeeklyPauseMinutes = int.Parse(c.Value); break;
                 case ChangeKind.CooldownMinutes: s.CooldownMinutes = int.Parse(c.Value); break;
-                case ChangeKind.AllowDomain:
+                case ChangeKind.AllowDomain: // nur noch alte Anfragen aus Version 2.0
                     if (!s.Allowlist.Contains(c.Value)) s.Allowlist.Add(c.Value);
                     listChanged = true;
                     break;
@@ -186,12 +96,11 @@ public static class Rules
 
     // ------------------------------------------------------------------ Einrichtung und Texte
 
-    public static string? CheckSetup(IReadOnlyList<string> reasons, int cooldownMinutes, int weeklyPauseMinutes)
+    public static string? CheckSetup(IReadOnlyList<string> reasons, int cooldownMinutes)
     {
         if (reasons.Count < MinReasons) return $"Bitte schreib mindestens {MinReasons} Gründe, jeden in eine eigene Zeile.";
         if (reasons.Any(r => r.Trim().Length < MinReasonLength)) return "Schreib jeden Grund als ganzen Satz (mindestens 8 Zeichen).";
         if (cooldownMinutes < MinCooldownMinutes || cooldownMinutes > MaxCooldownMinutes) return "Ungültige Wartezeit.";
-        if (weeklyPauseMinutes < 0 || weeklyPauseMinutes > MaxWeeklyPauseMinutes) return "Ungültiges Pausen-Kontingent.";
         return null;
     }
 

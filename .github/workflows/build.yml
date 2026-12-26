@@ -65,11 +65,6 @@ jobs:
           name: KlarBlock-Setup
           path: output/KlarBlock-Setup-*.exe
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Notfall-Entfernen
-          path: notfall-entfernen.bat
-
       - name: Release (bei Tag v*)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2

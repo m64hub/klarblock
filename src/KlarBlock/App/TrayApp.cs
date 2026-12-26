@@ -17,7 +17,6 @@ internal sealed class TrayApp : ApplicationContext
     private NagForm? _nag;
     private StatusForm? _statusForm;
     private DateTime _lastNagClosed = DateTime.MinValue;
-    private bool? _wasPaused;
 
     public static int Run(bool openStatus)
     {
@@ -78,14 +77,7 @@ internal sealed class TrayApp : ApplicationContext
         var s = ServiceClient.Status();
         if (s is null) return;
         if (s.UninstallConfirmed) { _icon.Text = "KlarBlock (deaktiviert)"; return; }
-        if (_wasPaused is { } was && was != s.Paused)
-        {
-            _icon.ShowBalloonTip(6000, "KlarBlock", s.Paused
-                ? $"Deine Pause läuft bis {s.PauseEndsAt?.ToLocalTime():HH:mm} Uhr."
-                : "Die Pause ist vorbei. KlarBlock sperrt wieder.", ToolTipIcon.Info);
-        }
-        _wasPaused = s.Paused;
-        _icon.Text = s.Paused ? "KlarBlock (Pause)" : "KlarBlock (aktiv)";
+        _icon.Text = "KlarBlock (aktiv)";
     }
 
     private void OnBlocked(BlockedEvent e)

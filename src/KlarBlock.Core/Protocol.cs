@@ -27,14 +27,13 @@ public enum Command
 {
     Status,
     Setup,
-    RequestPause,
-    CancelPause,
     RequestUninstall,
     CancelUninstall,
     ConfirmUninstall,
     ChangeSetting,
     CancelSettingChange,
-    RequestAllowDomain,
+    /// <summary>Werbe-Domain sofort freigeben. Eindeutige Pornoseiten werden abgelehnt.</summary>
+    AllowDomain,
     RemoveAllowDomain,
     UpdateLists,
 }
@@ -45,8 +44,6 @@ public sealed class Request
     public List<string>? Reasons { get; set; }
     public string? Letter { get; set; }
     public int? CooldownMinutes { get; set; }
-    public int? WeeklyPauseMinutes { get; set; }
-    public int? Minutes { get; set; }
     public ChangeKind? Kind { get; set; }
     public int? Value { get; set; }
     public string? Domain { get; set; }
@@ -73,11 +70,6 @@ public sealed class StatusInfo
     public int AttemptsToday { get; set; }
     public int AttemptsThisWeek { get; set; }
     public int CooldownMinutes { get; set; }
-    public int WeeklyPauseMinutes { get; set; }
-    public int RemainingPauseMinutes { get; set; }
-    public bool Paused { get; set; }
-    public DateTimeOffset? PauseStartsAt { get; set; }
-    public DateTimeOffset? PauseEndsAt { get; set; }
     public DateTimeOffset? UninstallRequestedAt { get; set; }
     public DateTimeOffset? UninstallReadyAt { get; set; }
     public bool UninstallConfirmed { get; set; }
@@ -93,4 +85,7 @@ public sealed class BlockedEvent
     public string What { get; set; } = "";
     public DateTimeOffset At { get; set; }
     public int AttemptsToday { get; set; }
+
+    /// <summary>Gesperrte Domain, die freigegeben werden darf (keine eindeutige Pornoseite), sonst null.</summary>
+    public string? AllowableDomain { get; set; }
 }

@@ -3,7 +3,7 @@ using KlarBlock.Core;
 
 namespace KlarBlock.App;
 
-/// <summary>Statusfenster: Fortschritt, Pause, Freigaben, Einstellungen, Deinstallation.</summary>
+/// <summary>Statusfenster: Fortschritt, Werbe-Freigaben, Einstellungen, Deinstallation.</summary>
 internal sealed class StatusForm : Form
 {
     private readonly FlowLayoutPanel _col;
@@ -51,8 +51,7 @@ internal sealed class StatusForm : Form
             return;
         }
 
-        _col.Controls.Add(Ui.Label(s.Paused ? "Pause läuft" : "KlarBlock ist aktiv", 20, FontStyle.Bold,
-            s.Paused ? Ui.Accent : Ui.Ok));
+        _col.Controls.Add(Ui.Label("KlarBlock ist aktiv", 20, FontStyle.Bold, Ui.Ok));
         _col.Controls.Add(Ui.Label(
             $"Seit {s.DaysActive} Tagen aktiv · Versuche heute: {s.AttemptsToday} · diese Woche: {s.AttemptsThisWeek}",
             color: Ui.Muted));
@@ -60,26 +59,11 @@ internal sealed class StatusForm : Form
             (s.ListsUpdatedAt is null ? "" : $", Listen vom {s.ListsUpdatedAt.Value.ToLocalTime():dd.MM.yyyy}"), color: Ui.Muted));
         if (!s.HostsOk) _col.Controls.Add(Ui.Label("Die Sperre wird gerade repariert.", color: Ui.Accent));
 
-        // --- Pause
-        _col.Controls.Add(Ui.Label("Pause", 13, FontStyle.Bold));
-        if (s.PauseStartsAt is { } start && s.PauseEndsAt is { } end)
-        {
-            _col.Controls.Add(Ui.Label(start > now
-                ? $"Pause beginnt {Ui.Time(start)} und endet {Ui.Time(end)}."
-                : $"Pause läuft bis {Ui.Time(end)}."));
-            AddRow(Ui.Button("Pause beenden", (_, _) => Do(new Request { Command = Command.CancelPause })));
-        }
-        else
-        {
-            _col.Controls.Add(Ui.Label($"Noch {s.RemainingPauseMinutes} von {s.WeeklyPauseMinutes} Minuten diese Woche. " +
-                                       $"Eine Pause beginnt {Rules.PauseDelayMinutes} Minuten nach der Anfrage."));
-            if (s.RemainingPauseMinutes >= Rules.PauseLengths.Min())
-                AddRow(Ui.Button("Pause anfordern …", (_, _) => RequestPause()));
-        }
-
         // --- Freigaben und Einstellungen
         _col.Controls.Add(Ui.Label("Freigaben und Einstellungen", 13, FontStyle.Bold));
-        _col.Controls.Add(Ui.Label($"Wartezeit: {Rules.FormatDuration(s.CooldownMinutes)} · Pausen-Kontingent: {s.WeeklyPauseMinutes} Minuten pro Woche"));
+        _col.Controls.Add(Ui.Label($"Wartezeit: {Rules.FormatDuration(s.CooldownMinutes)}"));
+        _col.Controls.Add(Ui.Label("Werbe-Domains lassen sich sofort freigeben, am einfachsten direkt im Popup. " +
+                                   "Eindeutige Pornoseiten lassen sich nie freigeben.", color: Ui.Muted));
         foreach (var d in s.Allowlist)
         {
             var row = Ui.Row();
@@ -92,7 +76,6 @@ internal sealed class StatusForm : Form
             var text = c.Kind switch
             {
                 ChangeKind.AllowDomain => $"Freigabe von {c.Value}",
-                ChangeKind.WeeklyPauseMinutes => $"Pausen-Kontingent auf {c.Value} Minuten",
                 _ => $"Wartezeit auf {Rules.FormatDuration(int.Parse(c.Value))}",
             };
             var row = Ui.Row();
@@ -104,7 +87,7 @@ internal sealed class StatusForm : Form
             _col.Controls.Add(row);
         }
         AddRow(
-            Ui.Button("Seite fälschlich gesperrt …", (_, _) => RequestAllow()),
+            Ui.Button("Werbe-Domain freigeben …", (_, _) => RequestAllow()),
             Ui.Button("Einstellungen ändern …", (_, _) => ChangeSettings()),
             Ui.Button("Listen aktualisieren", (_, _) => Do(new Request { Command = Command.UpdateLists })));
 
@@ -155,28 +138,11 @@ internal sealed class StatusForm : Form
         return true;
     }
 
-    private void RequestPause()
-    {
-        var lengths = Rules.PauseLengths.Where(m => m <= (_status?.RemainingPauseMinutes ?? 0)).Select(m => $"{m} Minuten").ToArray();
-        if (!Ask("Pause anfordern",
-                $"Die Pause beginnt erst {Rules.PauseDelayMinutes} Minuten nach dem Abschicken. Du kannst sie bis dahin jederzeit abbrechen.",
-                new[]
-                {
-                    ("warum", "Warum willst du jetzt pausieren?"),
-                    ("versucht", "Was hast du stattdessen schon versucht?"),
-                },
-                out var a, askUrge: true, choice: new QuestionDialog.Choice("dauer", "Wie lange?", lengths))) return;
-        var minutes = int.Parse(a["_dauer"].Split(' ')[0]);
-        Do(new Request { Command = Command.RequestPause, Minutes = minutes, Answers = a });
-    }
-
     private void RequestAllow()
     {
-        if (!Ask("Seite freigeben",
-                $"Für Seiten, die fälschlich gesperrt sind. Die Freigabe wird erst nach {Rules.FormatDuration(_status?.CooldownMinutes ?? 0)} wirksam.",
-                new[] { ("warum", "Warum ist diese Seite fälschlich gesperrt?") },
-                out var a, domainLabel: "Adresse der Seite (z. B. beispiel.de)")) return;
-        Do(new Request { Command = Command.RequestAllowDomain, Domain = a["_domain"], Answers = a });
+        using var d = new DomainPrompt();
+        if (d.ShowDialog(this) != DialogResult.OK) return;
+        Do(new Request { Command = Command.AllowDomain, Domain = d.Domain });
     }
 
     private void ChangeSettings()
@@ -186,7 +152,7 @@ internal sealed class StatusForm : Form
         if (f.ShowDialog(this) != DialogResult.OK) return;
         foreach (var (kind, value) in f.Changes)
         {
-            var stricter = kind == ChangeKind.WeeklyPauseMinutes ? value <= _status.WeeklyPauseMinutes : value >= _status.CooldownMinutes;
+            var stricter = value >= _status.CooldownMinutes;
             var answers = new Dictionary<string, string>();
             if (!stricter && !Ask("Einstellung lockern",
                     $"Lockerungen werden erst nach {Rules.FormatDuration(_status.CooldownMinutes)} wirksam.",
@@ -235,10 +201,38 @@ internal sealed class StatusForm : Form
     }
 }
 
-/// <summary>Kontingent und Wartezeit ändern.</summary>
+/// <summary>Werbe-Domain eingeben, z. B. aus dem Popup abgeschrieben.</summary>
+internal sealed class DomainPrompt : Form
+{
+    private readonly TextBox _input;
+    public string Domain => _input.Text.Trim();
+
+    public DomainPrompt()
+    {
+        Ui.Style(this, "Werbe-Domain freigeben");
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = MinimizeBox = false;
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        var col = Ui.Column(new Padding(24, 18, 24, 18));
+        col.Controls.Add(Ui.Label("Welche Domain stand im Popup? (z. B. ads.beispiel.de)", style: FontStyle.Bold));
+        col.Controls.Add(Ui.Label("Die Freigabe gilt sofort. Eindeutige Pornoseiten werden abgelehnt.", color: Ui.Muted));
+        _input = Ui.TextBox();
+        _input.Width = 420;
+        col.Controls.Add(_input);
+        var row = Ui.Row();
+        var ok = Ui.Button("Freigeben", (_, _) => { DialogResult = DialogResult.OK; Close(); }, primary: true);
+        row.Controls.Add(ok);
+        row.Controls.Add(Ui.Button("Abbrechen", (_, _) => { DialogResult = DialogResult.Cancel; Close(); }));
+        col.Controls.Add(row);
+        Controls.Add(col);
+        AcceptButton = ok;
+    }
+}
+
+/// <summary>Wartezeit ändern.</summary>
 internal sealed class SettingsDialog : Form
 {
-    private readonly NumericUpDown _quota;
     private readonly ComboBox _cooldown;
     private readonly StatusInfo _s;
     public List<(ChangeKind, int)> Changes { get; } = new();
@@ -253,9 +247,6 @@ internal sealed class SettingsDialog : Form
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
         var col = Ui.Column(new Padding(24, 18, 24, 18));
         col.Controls.Add(Ui.Label("Strenger gilt sofort. Lockerer gilt erst nach der Wartezeit und braucht ein Formular.", color: Ui.Muted));
-        col.Controls.Add(Ui.Label("Pausen-Kontingent pro Woche (Minuten)", style: FontStyle.Bold));
-        _quota = new NumericUpDown { Minimum = 0, Maximum = Rules.MaxWeeklyPauseMinutes, Increment = 15, Value = s.WeeklyPauseMinutes, Width = 90 };
-        col.Controls.Add(_quota);
         col.Controls.Add(Ui.Label("Wartezeit", style: FontStyle.Bold));
         _cooldown = Ui.CooldownPicker(s.CooldownMinutes);
         col.Controls.Add(_cooldown);
@@ -268,7 +259,6 @@ internal sealed class SettingsDialog : Form
 
     private void Save()
     {
-        if ((int)_quota.Value != _s.WeeklyPauseMinutes) Changes.Add((ChangeKind.WeeklyPauseMinutes, (int)_quota.Value));
         if (Ui.Minutes(_cooldown) != _s.CooldownMinutes) Changes.Add((ChangeKind.CooldownMinutes, Ui.Minutes(_cooldown)));
         DialogResult = DialogResult.OK;
         Close();

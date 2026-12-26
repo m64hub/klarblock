@@ -23,15 +23,18 @@ public static partial class Blocklist
     public static readonly (string Name, string Url, string FileName) AdReference =
         ("StevenBlack/hosts (Werbung & Tracking, nur als Filter)", "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts", "stevenblack-ads.txt");
 
-    [GeneratedRegex(@"porn|sex|xxx|fuck|nude|naked|nud[ei]|adult|tube|milf|teen|gay|lesb|hentai|nsfw|escort|erot|fetish|bdsm|cock|pussy|tits|boob|dick|anal|slut|whore|hooker|babe|jav|xvideo|xnxx|xhamster|hardcore|strip|kink|hookup|cum|orgasm|horny|playboy|brazzers|onlyfans|chaturbate|bongacams|livejasmin|cam|exoclick|exosrv|trafficjunky|juicyads|trafficstars|plugrush|tsyndicate|adxxx|ero-?adv|1girl|1guy|1man|1priest|bitch|ejacul")]
+    // Wörter, die praktisch nur bei Erwachsenen-Seiten vorkommen. Ausnahmen per Lookaround, damit
+    // z. B. analytics, campaign, youtube, stripe, java, document oder peacock nicht als Porno gelten.
+    [GeneratedRegex(@"porn|(?<!s)sex|xxx|fuck|nude|naked|nudi|adult|(?<!you)tube|milf|teen|gay|lesb|hentai|nsfw|escort|erot|fetish|bdsm|(?<!pea)cock|pussy|tits|boob|dick|(?<!c)anal(?!y|og)|slut|whore|hooker|babe|jav(?!a)|xvideo|xnxx|xhamster|hardcore|strip(?!e)|kink|hookup|(?<!do)cum(?!ul)|orgasm|horny|playboy|brazzers|onlyfans|chaturbate|bongacams|livejasmin|cam(?!paign|era|bridge|p|el|bio)|exoclick|exosrv|trafficjunky|juicyads|trafficstars|plugrush|tsyndicate|adxxx|ero-?adv|1girl|1guy|1man|1priest|bitch|ejacul|spank|pant(?:y|ies)|desnud|nackt|fick|titten|muschi|lingerie|upskirt|voyeur|redtube|youporn|eporner|motherless|rule34|e621|fap")]
     private static partial Regex AdultNameRegex();
 
     /// <summary>True, wenn der Domainname schon nach Erwachsenen-Inhalt klingt.</summary>
     public static bool LooksAdult(string domain) => AdultNameRegex().IsMatch(domain);
 
     /// <summary>
-    /// Führt die Listen zusammen. Einträge aus nicht vertrauenswürdigen Listen fallen weg, wenn sie in der
-    /// allgemeinen Werbe-/Tracking-Liste stehen und der Name nicht nach Porno klingt.
+    /// Führt die Listen zusammen. Einträge aus nicht vertrauenswürdigen Listen fallen weg, wenn sie selbst oder
+    /// eine übergeordnete Domain (z. B. 2o7.net für xyz.112.2o7.net) in der allgemeinen Werbe-/Tracking-Liste
+    /// stehen und der Name nicht nach Porno klingt.
     /// </summary>
     public static HashSet<string> Combine(IEnumerable<(bool Trusted, ISet<string> Domains)> lists, ISet<string>? adDomains)
     {
@@ -40,7 +43,7 @@ public static partial class Blocklist
         {
             foreach (var d in domains)
             {
-                if (trusted || adDomains is null || !adDomains.Contains(d) || LooksAdult(d)) result.Add(d);
+                if (trusted || adDomains is null || !IsBlocked(d, adDomains) || LooksAdult(d)) result.Add(d);
             }
         }
         return result;
@@ -165,15 +168,26 @@ public static partial class Blocklist
     }
 
     /// <summary>True, wenn der Host oder eine übergeordnete Domain gesperrt ist.</summary>
-    public static bool IsBlocked(string host, ISet<string> domains)
+    public static bool IsBlocked(string host, ISet<string> domains) => FindEntry(host, domains) is not null;
+
+    /// <summary>Der Listeneintrag, der den Host sperrt (der Host selbst oder eine übergeordnete Domain), sonst null.</summary>
+    public static string? FindEntry(string host, ISet<string> domains)
     {
         host = host.Trim().TrimEnd('.').ToLowerInvariant();
-        if (domains.Contains(host)) return true;
+        if (domains.Contains(host)) return host;
         var parts = host.Split('.');
         for (var i = 1; i < parts.Length - 1; i++)
         {
-            if (domains.Contains(string.Join('.', parts[i..]))) return true;
+            var parent = string.Join('.', parts[i..]);
+            if (domains.Contains(parent)) return parent;
         }
-        return false;
+        return null;
     }
+
+    /// <summary>
+    /// Eindeutige Pornoseite: steht (auch über eine übergeordnete Domain) in einer vertrauenswürdigen Porno-Liste
+    /// oder der Name klingt nach Erwachsenen-Inhalt. Solche Seiten lassen sich nicht freigeben.
+    /// </summary>
+    public static bool IsDefinitelyPorn(string domain, ISet<string> trusted) =>
+        LooksAdult(domain) || IsBlocked(domain, trusted);
 }

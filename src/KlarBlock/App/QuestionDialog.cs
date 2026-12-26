@@ -3,7 +3,7 @@ using KlarBlock.Core;
 namespace KlarBlock.App;
 
 /// <summary>
-/// Das lästige Formular vor Pause, Freigabe, Lockerung und Deinstallation:
+/// Das lästige Formular vor Lockerung und Deinstallation:
 /// Fragen beantworten, alle Gründe lesen, einen Grund abtippen.
 /// Antworten mit "_" am Anfang sind Auswahlfelder und zählen nicht als Freitext.
 /// </summary>

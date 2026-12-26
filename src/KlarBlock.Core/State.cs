@@ -15,17 +15,15 @@ public sealed class State
     /// <summary>Wartezeit vor Deinstallation, Freigaben und Lockerungen.</summary>
     public int CooldownMinutes { get; set; } = Rules.DefaultCooldownMinutes;
 
-    /// <summary>Pausen-Kontingent pro Woche (Montag bis Sonntag).</summary>
-    public int WeeklyPauseMinutes { get; set; } = Rules.DefaultWeeklyPauseMinutes;
-
-    public List<PauseRecord> Pauses { get; set; } = new();
+    // Pausen gibt es seit 2.1 nicht mehr. Alte Felder (weeklyPauseMinutes, pauses) in state.json werden
+    // beim Laden ignoriert, eine laufende Pause endet also mit dem Update.
     public List<PendingChange> PendingChanges { get; set; } = new();
     public List<string> Allowlist { get; set; } = new();
 
     public DateTimeOffset? UninstallRequestedAt { get; set; }
     public bool UninstallConfirmed { get; set; }
 
-    /// <summary>Formular-Antworten (Pausen, Deinstallation, Freigaben) zum späteren Nachlesen.</summary>
+    /// <summary>Formular-Antworten (Deinstallation, Lockerungen) und Freigaben zum späteren Nachlesen.</summary>
     public List<JournalEntry> Journal { get; set; } = new();
 
     public DateTimeOffset? ListsUpdatedAt { get; set; }
@@ -41,7 +39,10 @@ public sealed class State
     {
         try
         {
-            return JsonSerializer.Deserialize<State>(File.ReadAllText(path), Json) ?? new State();
+            var s = JsonSerializer.Deserialize<State>(File.ReadAllText(path), Json) ?? new State();
+            // Alte Anfragen für das Pausen-Kontingent (früher Wert 0) verwerfen.
+            s.PendingChanges.RemoveAll(c => !Enum.IsDefined(c.Kind));
+            return s;
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
         {
@@ -58,22 +59,8 @@ public sealed class State
     }
 }
 
-public sealed class PauseRecord
-{
-    public DateTimeOffset RequestedAt { get; set; }
-    public DateTimeOffset StartsAt { get; set; }
-    public int Minutes { get; set; }
-    public DateTimeOffset? CancelledAt { get; set; }
-
-    [JsonIgnore] public DateTimeOffset PlannedEnd => StartsAt.AddMinutes(Minutes);
-
-    /// <summary>Tatsächliches Ende: geplantes Ende oder früherer Abbruch.</summary>
-    [JsonIgnore]
-    public DateTimeOffset EffectiveEnd =>
-        CancelledAt is { } c && c < PlannedEnd ? (c < StartsAt ? StartsAt : c) : PlannedEnd;
-}
-
-public enum ChangeKind { WeeklyPauseMinutes, CooldownMinutes, AllowDomain }
+/// <summary>Feste Zahlen, weil state.json sie als Zahl speichert (0 war früher das Pausen-Kontingent).</summary>
+public enum ChangeKind { CooldownMinutes = 1, AllowDomain = 2 }
 
 public sealed class PendingChange
 {
